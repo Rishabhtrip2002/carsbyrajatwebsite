@@ -1,9 +1,10 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { getBrands, getEnquiryOptions, getHomepageSections, getStats } from "@/lib/cars";
+import { getBrands, getBudgetBrackets, getEnquiryOptions, getHomepageSections, getModelFolders, getStats } from "@/lib/cars";
 import { getSettings, telHref, waHref } from "@/lib/site";
-import { BUDGETS } from "@/lib/constants";
 import { CarSectionSlider } from "@/components/site/CarSectionSlider";
+import { BudgetSection } from "@/components/site/BudgetSection";
+import { ModelExplorer } from "@/components/site/ModelExplorer";
 import { HomeHero } from "@/components/site/HomeHero";
 import { EnquiryForm } from "@/components/site/EnquiryForm";
 import { Faq, faqJsonLd } from "@/components/site/Faq";
@@ -28,24 +29,17 @@ const WHY = [
   { icon: SwapIcon, title: "Easy Finance & Exchange", text: "Quick loan approvals and the best value for your old car in exchange." },
 ];
 
-const BODY_TILES = [
-  { label: "SUV", href: "/cars?body=SUV", sub: "Space & presence" },
-  { label: "Sedan", href: "/cars?body=Sedan", sub: "Comfort cruisers" },
-  { label: "Hatchback", href: "/cars?body=Hatchback", sub: "City smart" },
-  { label: "Luxury", href: "/cars?body=Luxury", sub: "Premium marques" },
-  { label: "MUV", href: "/cars?body=MUV", sub: "Family first" },
-  { label: "Automatic", href: "/cars?transmission=Automatic", sub: "Easy driving" },
-];
-
 const FALLBACK_BRANDS = ["Maruti Suzuki", "Hyundai", "Tata", "Mahindra", "Kia", "Toyota", "Honda", "MG", "Skoda", "Mercedes-Benz", "BMW", "Audi"];
 
 export default async function HomePage() {
-  const [sections, brands, options, stats, s] = await Promise.all([
+  const [sections, brands, options, stats, s, brackets, folders] = await Promise.all([
     getHomepageSections(),
     getBrands(),
     getEnquiryOptions(),
     getStats(),
     getSettings(),
+    getBudgetBrackets(),
+    getModelFolders(),
   ]);
   const wa = waHref(s.whatsapp, "Hi Cars By Rajat, I'm looking for a car. Please help me choose.");
   const brandNames = brands.map((b) => b.brand);
@@ -59,6 +53,9 @@ export default async function HomePage() {
       <section aria-label="Brands" className="border-y border-ink-100 bg-white py-6">
         <Marquee items={marquee} />
       </section>
+
+      <BudgetSection brackets={brackets} total={stats.live} />
+      <ModelExplorer folders={folders} />
 
       {/* ───────────── CAR SECTIONS WITH SLIDERS ───────────── */}
       <section className="py-16 sm:py-24 space-y-16 sm:space-y-24 bg-white" aria-labelledby="featured-h">
@@ -179,47 +176,6 @@ export default async function HomePage() {
               />
             </div>
           )}
-        </div>
-      </section>
-
-      {/* ───────────── BROWSE ───────────── */}
-      <section className="bg-[#f4f3f8] py-20 sm:py-28" aria-labelledby="browse-h">
-        <div className="container-x">
-          <Reveal className="mx-auto max-w-2xl text-center">
-            <p className="eyebrow justify-center">Find your fit</p>
-            <h2 id="browse-h" className="h-section mt-3">Shop by style or budget</h2>
-          </Reveal>
-          <Stagger className="mt-12 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
-            {BODY_TILES.map((b) => (
-              <StaggerItem key={b.label}>
-                <HoverLift>
-                  <Link
-                    href={b.href}
-                    className="group flex h-full flex-col items-start gap-4 rounded-2xl border border-white bg-white p-5 shadow-card transition hover:border-brand-300 hover:shadow-lift"
-                  >
-                    <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-ink-900 text-brand-400 transition group-hover:bg-brand-gradient group-hover:text-ink-900">
-                      <CarIcon size={26} />
-                    </span>
-                    <span>
-                      <span className="block font-display text-lg font-bold text-ink-900">{b.label}</span>
-                      <span className="block text-sm text-ink-500">{b.sub}</span>
-                    </span>
-                  </Link>
-                </HoverLift>
-              </StaggerItem>
-            ))}
-          </Stagger>
-          <Reveal delay={0.1} className="mt-6 flex flex-wrap justify-center gap-3">
-            {BUDGETS.map((b) => (
-              <Link
-                key={b.value}
-                href={`/cars?budget=${b.value}`}
-                className="rounded-full border border-ink-200 bg-white px-5 py-2.5 text-sm font-semibold text-ink-800 transition hover:-translate-y-0.5 hover:border-brand-500 hover:bg-brand-50"
-              >
-                {b.label}
-              </Link>
-            ))}
-          </Reveal>
         </div>
       </section>
 

@@ -20,6 +20,17 @@ export function emi(price: number, annualRate = 9.5, months = 60, ltv = 0.8) {
   return Math.round((p * r * Math.pow(1 + r, months)) / (Math.pow(1 + r, months) - 1));
 }
 
+/** "500000-1000000" → "₹5L – ₹10L"; max 0 means no upper bound. */
+export function budgetLabel(value: string) {
+  const m = /^(\d+)-(\d+)$/.exec(value);
+  if (!m) return value;
+  const short = (n: number) => (n >= 10000000 ? `₹${trim(n / 10000000)}Cr` : `₹${trim(n / 100000)}L`);
+  const [min, max] = [Number(m[1]), Number(m[2])];
+  if (max === 0) return `${short(min)}+`;
+  if (min === 0) return `Under ${short(max)}`;
+  return `${short(min)} – ${short(max)}`;
+}
+
 export function carTitle(c: { year: number; brand: string; model: string; variant?: string | null }) {
   return `${c.year} ${c.brand} ${c.model}${c.variant ? " " + c.variant : ""}`;
 }

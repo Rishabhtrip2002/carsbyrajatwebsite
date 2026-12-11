@@ -4,6 +4,8 @@ import { useState, useRef, useEffect, useCallback, MouseEvent, TouchEvent, type 
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
+  carTitle,
+  emi,
   formatKm,
   formatPrice,
   ownerLabel,
@@ -188,8 +190,7 @@ export function CarCard({
     touchEndX.current = null;
   };
 
-  // Format title like screenshot: e.g. "2017 Creta 1.6 SX (O)" or "2021 Swift ZXi Plus"
-  const formattedTitle = `${car.year} ${car.model}${car.variant ? ` ${car.variant}` : ""}`;
+  const formattedTitle = carTitle(car);
   const regPlate = car.regState ? car.regState.replace(/[^A-Za-z0-9]/g, "").toUpperCase() : "MH31";
   const locationTag = `NAGPUR ${regPlate}`;
 
@@ -251,23 +252,33 @@ export function CarCard({
             className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/50 via-black/15 to-transparent"
           />
 
-          {/* Selection checkmark (visible in selection mode) */}
-          {selectionMode && (
-            <div className="absolute left-2.5 top-2.5 z-20">
-              <span
-                className={`flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all duration-200 ${
-                  selectedForPdf
-                    ? "border-brand-500 bg-brand-500 text-white scale-110"
-                    : "border-white/90 bg-black/30 text-transparent backdrop-blur-sm"
-                }`}
-              >
-                <CheckIcon size={14} />
-              </span>
-            </div>
-          )}
+          {/* Select-for-PDF checkbox: 44px hit area around a 24px box */}
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={selectedForPdf}
+            aria-label={`Select ${formattedTitle} to share as PDF`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              toggleCar(car);
+            }}
+            className="absolute left-0 top-0 z-20 flex h-11 w-11 items-center justify-center"
+          >
+            <span
+              className={`flex h-6 w-6 items-center justify-center rounded-md border-2 shadow-sm transition-all duration-200 ${
+                selectedForPdf
+                  ? "scale-110 border-brand-500 bg-brand-500 text-white"
+                  : "border-white bg-black/35 text-transparent backdrop-blur-sm"
+              }`}
+            >
+              <CheckIcon size={14} />
+            </span>
+          </button>
 
           {/* Top Left: Status / Prime badge */}
-          <div className={`absolute ${selectionMode ? "left-10" : "left-2.5"} top-2.5 flex items-center gap-1 z-10 transition-all`}>
+          <div className="absolute left-11 top-2.5 flex items-center gap-1 z-10">
             {sold ? (
               <span className="rounded-md bg-slate-900/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm backdrop-blur-sm">
                 Sold
@@ -352,6 +363,7 @@ export function CarCard({
           <h3 className="font-display text-[14px] sm:text-[15px] font-bold leading-snug text-slate-900 group-hover:text-blue-700 transition">
             <Link
               href={`/cars/${car.slug}`}
+              title={formattedTitle}
               className="line-clamp-1 focus-visible:outline-none focus-visible:underline"
               onClick={(e) => {
                 if (selectionMode || longPressTriggered.current) e.preventDefault();
@@ -395,6 +407,11 @@ export function CarCard({
               <span className="font-display text-[14px] sm:text-[15px] font-extrabold tracking-tight text-slate-900 leading-tight">
                 {formatPrice(car.price)}
               </span>
+              {!sold && (
+                <span className="block text-[10px] font-semibold text-slate-500 leading-tight">
+                  EMI {formatPrice(emi(car.price))}/mo*
+                </span>
+              )}
             </div>
           </div>
 

@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useTransition } from "react";
-import { BODY_TYPES, BUDGETS, FUELS, TRANSMISSIONS } from "@/lib/constants";
+import { BODY_TYPES, FUELS, HOME_BUDGETS, TRANSMISSIONS } from "@/lib/constants";
 import type { CarFilters } from "@/lib/cars";
 import { SearchIcon } from "@/components/icons";
+import { budgetLabel } from "@/lib/format";
 
 function Select({ prefix, name, label, value, items, onChange }: { prefix: string; name: string; label: string; value?: string; items: { v: string; l: string }[]; onChange: () => void }) {
 return (
@@ -20,15 +21,29 @@ return (
 );
 }
 
-export function Filters({ f, brands, prefix = "f" }: { f: CarFilters; brands: { brand: string; count: number }[]; prefix?: string }) {
+export function Filters({
+  f,
+  brands,
+  prefix = "f",
+  onApplied,
+}: {
+  f: CarFilters;
+  brands: { brand: string; count: number }[];
+  prefix?: string;
+  onApplied?: () => void;
+}) {
   const router = useRouter();
   const ref = useRef<HTMLFormElement>(null);
   const [pending, start] = useTransition();
+  const budgets: { v: string; l: string }[] = HOME_BUDGETS.map((b) => ({ v: b.value, l: b.label }));
+  if (f.budget && !budgets.some((b) => b.v === f.budget)) budgets.unshift({ v: f.budget, l: budgetLabel(f.budget) });
 
   const apply = () => {
     const fd = new FormData(ref.current!);
     const p = new URLSearchParams();
     for (const [k, v] of fd) if (v) p.set(k, String(v));
+    // A model only makes sense under the brand it was picked with.
+    if (f.model && (p.get("brand") ?? undefined) === f.brand) p.set("model", f.model);
     start(() => router.push(`/cars${p.size ? `?${p}` : ""}`, { scroll: false }));
   };
 
@@ -40,6 +55,7 @@ export function Filters({ f, brands, prefix = "f" }: { f: CarFilters; brands: { 
       onSubmit={(e) => {
         e.preventDefault();
         apply();
+        onApplied?.();
       }}
       className={`space-y-4 transition ${pending ? "opacity-70" : ""}`}
       aria-busy={pending}
@@ -54,7 +70,7 @@ export function Filters({ f, brands, prefix = "f" }: { f: CarFilters; brands: { 
         </div>
       </div>
       <Select prefix={prefix} name="brand" label="Brand" value={f.brand} items={brands.map((b) => ({ v: b.brand, l: `${b.brand} (${b.count})` }))} onChange={apply} />
-      <Select prefix={prefix} name="budget" label="Budget" value={f.budget} items={BUDGETS.map((b) => ({ v: b.value, l: b.label }))} onChange={apply} />
+      <Select prefix={prefix} name="budget" label="Budget" value={f.budget} items={budgets} onChange={apply} />
       <Select prefix={prefix} name="body" label="Body type" value={f.body} items={BODY_TYPES.map((b) => ({ v: b, l: b }))} onChange={apply} />
       <Select prefix={prefix} name="fuel" label="Fuel" value={f.fuel} items={FUELS.map((b) => ({ v: b, l: b }))} onChange={apply} />
       <Select prefix={prefix} name="transmission" label="Transmission" value={f.transmission} items={TRANSMISSIONS.map((b) => ({ v: b, l: b }))} onChange={apply} />
@@ -78,6 +94,7 @@ export function Filters({ f, brands, prefix = "f" }: { f: CarFilters; brands: { 
           onClick={() => {
             ref.current?.reset();
             start(() => router.push("/cars", { scroll: false }));
+            onApplied?.();
           }}
         >
           Reset

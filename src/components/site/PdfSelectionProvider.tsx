@@ -10,7 +10,6 @@ import {
 } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  CheckIcon,
   CloseIcon,
   DocIcon,
   DownloadIcon,
@@ -19,7 +18,7 @@ import {
   WhatsAppIcon,
 } from "@/components/icons";
 import {
-  generateMultiCarPdfBrochure,
+  generateCarPdfBrochure,
   type PdfCarData,
   type PdfDealerInfo,
 } from "@/lib/carPdf";
@@ -71,14 +70,66 @@ export function usePdfSelection() {
   return useContext(PdfSelectionContext);
 }
 
-type GeneratedBundle = {
-  signature: string;
+/** One generated PDF per car — never merged. */
+type CarPdf = {
+  slug: string;
+  title: string;
+  price: number;
   file: File;
   blobUrl: string;
   pageCount: number;
-  imageCount: number;
-  carCount: number;
 };
+
+type Batch = { signature: string; pdfs: CarPdf[] };
+
+const canShareFiles = (files: File[]) =>
+  typeof navigator !== "undefined" &&
+  typeof navigator.share === "function" &&
+  typeof navigator.canShare === "function" &&
+  navigator.canShare({ files });
+
+const downloadPdf = (p: CarPdf) => {
+  const a = document.createElement("a");
+  a.href = p.blobUrl;
+  a.download = p.file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+};
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Same-named cars (identical year/make/model/variant) get a numeric suffix so files don't overwrite each other. */
+function uniqueFile(file: File, used: Set<string>) {
+  let name = file.name;
+  for (let n = 2; used.has(name); n++) name = file.name.replace(/\.pdf$/, `_${n}.pdf`);
+  used.add(name);
+  return name === file.name ? file : new File([file], name, { type: file.type });
+}
+
+function toPdfData(c: SelectedPdfCar): PdfCarData {
+  return {
+    id: c.id || c.slug,
+    slug: c.slug,
+    brand: c.brand,
+    model: c.model,
+    variant: c.variant,
+    year: c.year,
+    price: c.price,
+    kmDriven: c.kmDriven,
+    fuel: c.fuel,
+    transmission: c.transmission,
+    bodyType: c.bodyType ?? null,
+    owners: c.owners,
+    color: null,
+    regState: c.regState,
+    insurance: null,
+    description: null,
+    features: null,
+    status: c.status,
+    images: c.images,
+  };
+}
 
 export function PdfSelectionProvider({
   children,
@@ -90,21 +141,19 @@ export function PdfSelectionProvider({
   const [selectedCars, setSelectedCars] = useState<SelectedPdfCar[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [listExpanded, setListExpanded] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [bundle, setBundle] = useState<GeneratedBundle | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [batch, setBatch] = useState<Batch | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [canNativeShare, setCanNativeShare] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const loading = progress !== null;
 
-  // Hydrate from sessionStorage
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          setSelectedCars(parsed.slice(0, MAX_PDF_CARS));
-        }
+        if (Array.isArray(parsed)) setSelectedCars(parsed.slice(0, MAX_PDF_CARS));
       }
     } catch {
       // ignore
@@ -113,7 +162,6 @@ export function PdfSelectionProvider({
     }
   }, []);
 
-  // Persist to sessionStorage
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -123,14 +171,9 @@ export function PdfSelectionProvider({
     }
   }, [selectedCars, hydrated]);
 
-  // Revoke object URL on cleanup / bundle change
   useEffect(() => {
-    return () => {
-      if (bundle?.blobUrl) {
-        URL.revokeObjectURL(bundle.blobUrl);
-      }
-    };
-  }, [bundle]);
+    return () => batch?.pdfs.forEach((p) => URL.revokeObjectURL(p.blobUrl));
+  }, [batch]);
 
   useEffect(() => {
     if (!toast) return;
@@ -145,12 +188,9 @@ export function PdfSelectionProvider({
 
   const toggleCar = useCallback((car: SelectedPdfCar) => {
     setSelectedCars((prev) => {
-      const exists = prev.some((c) => c.slug === car.slug);
-      if (exists) {
-        return prev.filter((c) => c.slug !== car.slug);
-      }
+      if (prev.some((c) => c.slug === car.slug)) return prev.filter((c) => c.slug !== car.slug);
       if (prev.length >= MAX_PDF_CARS) {
-        setToast(`Maximum ${MAX_PDF_CARS} cars can be added to one PDF.`);
+        setToast(`You can select up to ${MAX_PDF_CARS} cars at a time.`);
         return prev;
       }
       return [...prev, car];
@@ -166,156 +206,115 @@ export function PdfSelectionProvider({
     setListExpanded(false);
   }, []);
 
-  const triggerDownload = (b: GeneratedBundle) => {
-    const a = document.createElement("a");
-    a.href = b.blobUrl;
-    a.download = b.file.name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  };
+  const shareText = (pdfs: CarPdf[]) =>
+    `Car details from Cars By Rajat, Nagpur:\n${pdfs
+      .map((p, i) => `${i + 1}. ${p.title} (${formatPrice(p.price)})`)
+      .join("\n")}\n\nExplore more: ${dealer.pageUrl}`;
 
-  const handleShareCombinedPdf = async () => {
-    if (selectedCars.length === 0 || loading) return;
-    setLoading(true);
+  const buildPdfs = async (): Promise<CarPdf[]> => {
+    const signature = selectedCars.map((c) => c.slug).join("|");
+    if (batch?.signature === signature) return batch.pdfs;
+
+    let fullCars: PdfCarData[] = [];
     try {
-      const signature = selectedCars.map((c) => c.slug).join("|");
-      let nextBundle = bundle?.signature === signature ? bundle : null;
-
-      if (!nextBundle) {
-        // Fetch full specs, descriptions, features, and all images for the selected slugs
-        let fullCars: PdfCarData[] = [];
-        try {
-          const resp = await fetch("/api/cars/pdf-details", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ slugs: selectedCars.map((c) => c.slug) }),
-          });
-          if (resp.ok) {
-            const json = await resp.json();
-            if (Array.isArray(json.cars) && json.cars.length > 0) {
-              fullCars = json.cars;
-            }
-          }
-        } catch {
-          // fallback to card data below
-        }
-
-        if (fullCars.length === 0) {
-          fullCars = selectedCars.map((c) => ({
-            id: c.id || c.slug,
-            slug: c.slug,
-            brand: c.brand,
-            model: c.model,
-            variant: c.variant,
-            year: c.year,
-            price: c.price,
-            kmDriven: c.kmDriven,
-            fuel: c.fuel,
-            transmission: c.transmission,
-            bodyType: c.bodyType ?? null,
-            owners: c.owners,
-            color: null,
-            regState: c.regState,
-            insurance: null,
-            description: null,
-            features: null,
-            status: c.status,
-            images: c.images,
-          }));
-        }
-
-        const res = await generateMultiCarPdfBrochure(fullCars, dealer);
-        const blobUrl = URL.createObjectURL(res.blob);
-        nextBundle = {
-          signature,
-          file: res.file,
-          blobUrl,
-          pageCount: res.pageCount,
-          imageCount: res.imageCount,
-          carCount: fullCars.length,
-        };
-        setBundle(nextBundle);
-      }
-
-      const supportsFiles =
-        typeof navigator !== "undefined" &&
-        typeof navigator.share === "function" &&
-        typeof navigator.canShare === "function" &&
-        navigator.canShare({ files: [nextBundle.file] });
-
-      setCanNativeShare(Boolean(supportsFiles));
-
-      const shareTitle = `${nextBundle.carCount} Cars Catalogue - Cars By Rajat`;
-      const shareSummary = selectedCars
-        .map((c, idx) => `${idx + 1}. ${carTitle(c)} (${formatPrice(c.price)})`)
-        .join("\n");
-      const shareText = `Shortlisted Cars from Cars By Rajat, Nagpur:\n${shareSummary}\n\nExplore more: ${dealer.pageUrl}`;
-
-      if (supportsFiles) {
-        try {
-          await navigator.share({
-            files: [nextBundle.file],
-            title: shareTitle,
-            text: shareText,
-          });
-          setToast("Multi-car PDF shared!");
-          return;
-        } catch (err) {
-          if (err instanceof Error && err.name === "AbortError") {
-            return;
-          }
-        }
-      }
-
-      if (!supportsFiles) {
-        triggerDownload(nextBundle);
-      }
-      setModalOpen(true);
-    } catch {
-      setToast("Failed to create PDF. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleInstantNativeShare = async () => {
-    if (!bundle) return;
-    const shareTitle = `${bundle.carCount} Cars Catalogue - Cars By Rajat`;
-    const shareSummary = selectedCars
-      .map((c, idx) => `${idx + 1}. ${carTitle(c)} (${formatPrice(c.price)})`)
-      .join("\n");
-    const shareText = `Shortlisted Cars from Cars By Rajat, Nagpur:\n${shareSummary}\n\nExplore more: ${dealer.pageUrl}`;
-
-    try {
-      await navigator.share({
-        files: [bundle.file],
-        title: shareTitle,
-        text: shareText,
+      const resp = await fetch("/api/cars/pdf-details", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slugs: selectedCars.map((c) => c.slug) }),
       });
-      setModalOpen(false);
-      setToast("Multi-car PDF shared!");
-    } catch (err) {
-      if (err instanceof Error && err.name !== "AbortError") {
-        triggerDownload(bundle);
+      if (resp.ok) {
+        const json = await resp.json();
+        if (Array.isArray(json.cars)) fullCars = json.cars;
       }
+    } catch {
+      // fall back to card data below
     }
+    const bySlug = new Map(fullCars.map((c) => [c.slug, c]));
+    const cars = selectedCars.map((c) => bySlug.get(c.slug) ?? toPdfData(c));
+
+    // One at a time keeps memory flat on low-end phones.
+    const pdfs: CarPdf[] = [];
+    const used = new Set<string>();
+    setProgress({ done: 0, total: cars.length });
+    for (const car of cars) {
+      const res = await generateCarPdfBrochure(car, dealer);
+      const file = uniqueFile(res.file, used);
+      pdfs.push({
+        slug: car.slug,
+        title: carTitle(car),
+        price: car.price,
+        file,
+        blobUrl: URL.createObjectURL(file),
+        pageCount: res.pageCount,
+      });
+      setProgress({ done: pdfs.length, total: cars.length });
+    }
+    setBatch({ signature, pdfs });
+    return pdfs;
+  };
+
+  /** Shares every PDF as its own attachment. Returns false if the browser refused. */
+  const shareAll = async (pdfs: CarPdf[]) => {
+    try {
+      await navigator.share({ files: pdfs.map((p) => p.file), title: "Car Details", text: shareText(pdfs) });
+      setToast(pdfs.length === 1 ? "PDF shared!" : `${pdfs.length} PDFs shared!`);
+      return true;
+    } catch (err) {
+      // AbortError = user closed the share sheet; that's not a failure.
+      return err instanceof Error && err.name === "AbortError";
+    }
+  };
+
+  const downloadAll = async (pdfs: CarPdf[]) => {
+    for (const [i, p] of pdfs.entries()) {
+      if (i > 0) await wait(450); // browsers drop back-to-back downloads
+      downloadPdf(p);
+    }
+  };
+
+  /** Drawer buttons run on a fresh tap; if the browser still refuses (e.g. size limit), download instead. */
+  const shareOrDownload = async (pdfs: CarPdf[]) => {
+    if (await shareAll(pdfs)) return true;
+    setToast("Sharing failed, downloading instead.");
+    await downloadAll(pdfs);
+    return false;
+  };
+
+  const handleShare = async () => {
+    if (selectedCars.length === 0 || loading) return;
+    let pdfs: CarPdf[];
+    try {
+      pdfs = await buildPdfs();
+    } catch {
+      setToast("Failed to create PDFs. Please try again.");
+      return;
+    } finally {
+      setProgress(null);
+    }
+
+    const files = pdfs.map((p) => p.file);
+    const supported = canShareFiles(files);
+    setCanNativeShare(supported);
+
+    // Building can outlast the tap's user-activation window; if share is refused, the drawer's button re-asks with a fresh tap.
+    if (supported && (await shareAll(pdfs))) return;
+    if (!supported) void downloadAll(pdfs);
+    setDrawerOpen(true);
   };
 
   const waShareUrl = `https://wa.me/?text=${encodeURIComponent(
     `Shortlisted Cars from Cars By Rajat, Nagpur:\n${selectedCars
-      .map(
-        (c, i) =>
-          `${i + 1}. ${carTitle(c)} - ${formatPrice(c.price)} (${c.fuel}, ${c.transmission})`
-      )
+      .map((c, i) => `${i + 1}. ${carTitle(c)} - ${formatPrice(c.price)} (${c.fuel}, ${c.transmission})`)
       .join("\n")}\n\nView all cars: ${dealer.pageUrl}`
   )}`;
+
+  const n = selectedCars.length;
 
   return (
     <PdfSelectionContext.Provider
       value={{
         selectedCars,
-        selectionMode: selectedCars.length > 0,
+        selectionMode: n > 0,
         isSelected,
         toggleCar,
         removeCar,
@@ -325,23 +324,22 @@ export function PdfSelectionProvider({
     >
       {children}
 
-      {/* Toast */}
       <AnimatePresence>
         {toast && (
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 16 }}
-            className="fixed bottom-36 lg:bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-lg"
+            className="fixed bottom-48 lg:bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-lg"
           >
             {toast}
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Floating Multi-Car PDF Action Bar */}
+      {/* Floating selection dock */}
       <AnimatePresence>
-        {selectedCars.length > 0 && (
+        {n > 0 && (
           <motion.div
             initial={{ opacity: 0, y: 30, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -349,7 +347,6 @@ export function PdfSelectionProvider({
             transition={{ type: "spring", stiffness: 380, damping: 30 }}
             className="fixed bottom-[72px] lg:bottom-6 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-xl -translate-x-1/2"
           >
-            {/* Expandable Selected Cars List */}
             <AnimatePresence>
               {listExpanded && (
                 <motion.div
@@ -360,45 +357,34 @@ export function PdfSelectionProvider({
                 >
                   <div className="mb-2 flex items-center justify-between px-1">
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Selected for PDF ({selectedCars.length}/{MAX_PDF_CARS})
+                      Selected ({n}/{MAX_PDF_CARS}) · 1 PDF each
                     </span>
                     <button
                       type="button"
                       onClick={clearSelection}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-700"
+                      className="inline-flex min-h-9 items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-700"
                     >
                       <TrashIcon size={12} /> Clear all
                     </button>
                   </div>
                   <div className="space-y-1.5">
                     {selectedCars.map((c) => (
-                      <div
-                        key={c.slug}
-                        className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 p-2"
-                      >
+                      <div key={c.slug} className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 p-2">
                         <div className="h-10 w-14 shrink-0 overflow-hidden rounded-lg bg-slate-200">
                           {c.images[0] && (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={imageUrl(c.images[0].file, 480)}
-                              alt={carTitle(c)}
-                              className="h-full w-full object-cover"
-                            />
+                            <img src={imageUrl(c.images[0].file, 480)} alt={carTitle(c)} className="h-full w-full object-cover" />
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-bold text-slate-900">
-                            {carTitle(c)}
-                          </p>
-                          <p className="text-[11px] font-semibold text-blue-600">
-                            {formatPrice(c.price)}
-                          </p>
+                          <p className="truncate text-xs font-bold text-slate-900">{carTitle(c)}</p>
+                          <p className="text-[11px] font-semibold text-brand-600">{formatPrice(c.price)}</p>
                         </div>
                         <button
                           type="button"
                           onClick={() => removeCar(c.slug)}
                           aria-label={`Remove ${carTitle(c)}`}
-                          className="rounded-full p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-700"
                         >
                           <CloseIcon size={14} />
                         </button>
@@ -409,78 +395,63 @@ export function PdfSelectionProvider({
               )}
             </AnimatePresence>
 
-            {/* Floating Dock */}
-            <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-800/80 bg-ink-950/95 px-3.5 py-2.5 text-white shadow-[0_18px_45px_-12px_rgba(11,13,18,0.65)] backdrop-blur-xl sm:px-4 sm:py-3">
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-800/80 bg-ink-950/95 px-3 py-2 text-white shadow-[0_18px_45px_-12px_rgba(11,13,18,0.65)] backdrop-blur-xl sm:px-4 sm:py-2.5">
               <button
                 type="button"
                 onClick={() => setListExpanded((v) => !v)}
-                className="flex min-w-0 items-center gap-2.5 text-left"
+                aria-expanded={listExpanded}
+                className="flex min-h-11 min-w-0 items-center gap-2.5 text-left"
               >
-                {/* Stacked mini photo thumbnails */}
                 <div className="hidden sm:flex -space-x-2">
                   {selectedCars.slice(0, 3).map((c) => (
-                    <span
-                      key={c.slug}
-                      className="inline-block h-8 w-8 overflow-hidden rounded-full border-2 border-ink-950 bg-slate-700"
-                    >
+                    <span key={c.slug} className="inline-block h-8 w-8 overflow-hidden rounded-full border-2 border-ink-950 bg-slate-700">
                       {c.images[0] && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={imageUrl(c.images[0].file, 480)}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
+                        <img src={imageUrl(c.images[0].file, 480)} alt="" className="h-full w-full object-cover" />
                       )}
                     </span>
                   ))}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs sm:text-sm font-extrabold leading-tight flex items-center gap-1.5">
+                  <p className="flex items-center gap-1.5 text-xs font-extrabold leading-tight sm:text-sm">
                     <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-500 px-1.5 text-[11px] font-extrabold text-ink-950">
-                      {selectedCars.length}
+                      {n}
                     </span>
                     <span className="truncate">
-                      {selectedCars.length === 1 ? "Car selected" : "Cars selected"}
+                      <span className="hidden sm:inline">{n === 1 ? "Car " : "Cars "}</span>Selected
                     </span>
-                    <span className="text-[11px] font-semibold text-brand-300 underline-offset-2 hover:underline">
-                      {listExpanded ? "Hide" : "View"}
-                    </span>
+                    <span className="text-[11px] font-semibold text-brand-300">{listExpanded ? "Hide" : "View"}</span>
                   </p>
-                  <p className="hidden sm:block text-[11px] text-slate-400">
-                    Share all details &amp; photos together as one PDF
-                  </p>
+                  <p className="hidden text-[11px] text-slate-400 sm:block">Each car is shared as its own PDF</p>
                 </div>
               </button>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={clearSelection}
-                  title="Clear selection"
                   aria-label="Clear selected cars"
-                  className="rounded-xl border border-white/15 px-2.5 py-2 text-xs font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white"
+                  className="min-h-11 rounded-xl border border-white/15 px-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white"
                 >
                   Clear
                 </button>
                 <motion.button
                   type="button"
-                  whileHover={{ scale: 1.03 }}
                   whileTap={{ scale: 0.96 }}
                   disabled={loading}
-                  onClick={handleShareCombinedPdf}
-                  className="btn-shimmer inline-flex items-center gap-1.5 rounded-xl bg-brand-gradient px-3.5 py-2 text-xs sm:text-sm font-extrabold text-ink-950 shadow-md transition disabled:opacity-60"
+                  onClick={handleShare}
+                  className="btn-shimmer inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-brand-gradient px-3 text-xs font-extrabold text-ink-950 shadow-md transition disabled:opacity-70 sm:px-3.5 sm:text-sm"
                 >
-                  {loading ? (
+                  {progress ? (
                     <>
                       <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-ink-950 border-t-transparent" />
-                      <span>Building PDF...</span>
+                      <span>PDF {Math.min(progress.done + 1, progress.total)}/{progress.total}…</span>
                     </>
                   ) : (
                     <>
                       <ShareIcon size={15} />
-                      <span>
-                        Share PDF ({selectedCars.length})
-                      </span>
+                      <span className="sm:hidden">{n === 1 ? "Share PDF" : `Share ${n} PDFs`}</span>
+                      <span className="hidden sm:inline">{n === 1 ? "Share PDF" : "Share Separate PDFs"}</span>
                     </>
                   )}
                 </motion.button>
@@ -490,88 +461,111 @@ export function PdfSelectionProvider({
         )}
       </AnimatePresence>
 
-      {/* Multi-Car PDF Ready Modal */}
+      {/* Quick share drawer: one row per car PDF */}
       <AnimatePresence>
-        {modalOpen && bundle && (
+        {drawerOpen && batch && (
           <motion.div
             role="dialog"
             aria-modal="true"
+            aria-label="Your car PDFs"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/60 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-ink-950/60 backdrop-blur-sm sm:items-center sm:p-4"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setModalOpen(false);
+              if (e.target === e.currentTarget) setDrawerOpen(false);
             }}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 14 }}
-              transition={{ type: "spring", stiffness: 420, damping: 32 }}
-              className="relative w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"
+              initial={{ y: "100%" }}
+              animate={{ y: 0 }}
+              exit={{ y: "100%" }}
+              transition={{ type: "spring", stiffness: 380, damping: 36 }}
+              className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl"
             >
-              <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-5 py-4">
+              <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-5 py-3.5">
                 <div className="flex items-center gap-2.5">
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-100 text-brand-700">
                     <DocIcon size={20} />
                   </span>
                   <div>
                     <h3 className="font-display text-base font-bold text-slate-900">
-                      Multi-Car PDF Ready
+                      {batch.pdfs.length} {batch.pdfs.length === 1 ? "PDF" : "Separate PDFs"} Ready
                     </h3>
-                    <p className="text-xs text-slate-500">
-                      {bundle.carCount} cars · {bundle.pageCount} pages · {bundle.imageCount} photos
-                    </p>
+                    <p className="text-xs text-slate-500">One file per car</p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700"
+                  onClick={() => setDrawerOpen(false)}
+                  className="flex h-11 w-11 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-200 hover:text-slate-700"
                   aria-label="Close"
                 >
                   <CloseIcon size={20} />
                 </button>
               </div>
 
-              <div className="p-5 space-y-3">
-                <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs font-medium text-emerald-800">
-                  <CheckIcon size={16} className="mt-0.5 shrink-0 text-emerald-600" />
-                  <span>
-                    Combined catalogue PDF with comparison table, specs, and photos for{" "}
-                    <strong>{bundle.carCount} cars</strong> is ready to share.
-                  </span>
-                </div>
+              <ul className="flex-1 divide-y divide-slate-100 overflow-y-auto px-4">
+                {batch.pdfs.map((p) => (
+                  <li key={p.file.name} className="flex items-center gap-3 py-2.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-[10px] font-extrabold text-rose-600">PDF</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold text-slate-900">{p.file.name}</span>
+                      <span className="text-[11px] text-slate-500">
+                        {formatPrice(p.price)} · {p.pageCount} {p.pageCount === 1 ? "page" : "pages"} · {(p.file.size / 1048576).toFixed(1)} MB
+                      </span>
+                    </span>
+                    {canNativeShare && (
+                      <button
+                        type="button"
+                        onClick={() => void shareOrDownload([p])}
+                        aria-label={`Share ${p.file.name}`}
+                        className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      >
+                        <ShareIcon size={17} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => downloadPdf(p)}
+                      aria-label={`Download ${p.file.name}`}
+                      className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    >
+                      <DownloadIcon size={17} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
 
+              <div className="space-y-2 border-t border-slate-100 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
                 {canNativeShare && (
                   <button
                     type="button"
-                    onClick={handleInstantNativeShare}
-                    className="btn-shimmer flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700"
+                    onClick={async () => {
+                      if (await shareOrDownload(batch.pdfs)) setDrawerOpen(false);
+                    }}
+                    className="btn-shimmer flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-gradient px-4 text-sm font-bold text-ink-950 shadow-sm"
                   >
                     <ShareIcon size={18} />
-                    <span>Share Combined PDF File Now</span>
+                    <span>Share all {batch.pdfs.length} PDFs</span>
                   </button>
                 )}
-
                 <button
                   type="button"
-                  onClick={() => triggerDownload(bundle)}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-slate-800"
+                  onClick={() => void downloadAll(batch.pdfs)}
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-slate-800"
                 >
                   <DownloadIcon size={18} />
-                  <span>Download Combined PDF</span>
+                  <span>Download all {batch.pdfs.length} PDFs</span>
                 </button>
-
                 <a
                   href={waShareUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100"
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100"
                 >
                   <WhatsAppIcon size={18} />
-                  <span>Share Summary on WhatsApp</span>
+                  <span>Send summary on WhatsApp</span>
                 </a>
               </div>
             </motion.div>

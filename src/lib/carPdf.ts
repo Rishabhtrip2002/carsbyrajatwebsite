@@ -502,6 +502,15 @@ function renderCarDetailsSection(
   return y;
 }
 
+/** "2022_Tata_Nexon_XZ_Plus.pdf" */
+export function pdfFileName(car: { year: number; brand: string; model: string; variant: string | null }) {
+  const base = carTitle(car)
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 90);
+  return `${base || "Car"}.pdf`;
+}
+
 /**
  * Generates a complete branded Car Profile PDF brochure with specifications,
  * features, description, and all photos. Returns a File ready for Web Share or download.
@@ -540,182 +549,12 @@ export async function generateCarPdfBrochure(
   addPdfFooters(doc, dealer);
 
   const blob = doc.output("blob");
-  const safeSlug = car.slug.replace(/[^a-z0-9-]/gi, "-");
-  const fileName = `${safeSlug}-cars-by-rajat.pdf`;
-  const file = new File([blob], fileName, { type: "application/pdf" });
+  const file = new File([blob], pdfFileName(car), { type: "application/pdf" });
 
   return {
     file,
     blob,
     pageCount: doc.getNumberOfPages(),
     imageCount: validImages.length,
-  };
-}
-
-/**
- * Generates a combined multi-car shortlist PDF catalogue with a comparison table
- * followed by detailed profiles and photos for every selected car.
- */
-export async function generateMultiCarPdfBrochure(
-  cars: PdfCarData[],
-  dealer: PdfDealerInfo
-): Promise<{ file: File; blob: Blob; pageCount: number; imageCount: number }> {
-  if (cars.length === 1) {
-    return generateCarPdfBrochure(cars[0], dealer);
-  }
-
-  const doc = new jsPDF({
-    orientation: "portrait",
-    unit: "mm",
-    format: "a4",
-  });
-
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 14;
-  const contentWidth = pageWidth - margin * 2;
-  const footerReserved = 18;
-
-  // Compress slightly more for multi-car PDFs so file size remains WhatsApp-shareable
-  const [emblemImg, ...carImageSets] = await Promise.all([
-    loadImageAsJpeg("/images/emblem.webp", 500, 0.85),
-    ...cars.map((c) => loadCarImages(c.images.map((i) => i.file), 900, 0.8)),
-  ]);
-
-  let totalImages = 0;
-  for (const set of carImageSets) totalImages += set.length;
-
-  // ── Page 1: Shortlist Cover & Comparison Table ─────────────────────
-  drawBrandHeader(doc, dealer, emblemImg, {
-    isCover: true,
-    subTitle: `CUSTOM CAR CATALOGUE  |  ${cars.length} SHORTLISTED CARS`,
-  });
-
-  let y = 33;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(18);
-  doc.setTextColor(15, 23, 42);
-  doc.text(`Your Selected Cars (${cars.length})`, margin, y);
-
-  y += 5.5;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    "Complete comparison, verified specifications, and photo profiles prepared by Cars By Rajat, Nagpur.",
-    margin,
-    y
-  );
-
-  y += 8;
-
-  // Comparison Table Header
-  const drawTableHeader = (ty: number) => {
-    doc.setFillColor(15, 23, 42);
-    doc.roundedRect(margin, ty, contentWidth, 9, 1.5, 1.5, "F");
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    doc.setTextColor(255, 255, 255);
-    doc.text("#", margin + 3.5, ty + 6);
-    doc.text("CAR MODEL & VARIANT", margin + 12, ty + 6);
-    doc.text("SPECS & KM", margin + 88, ty + 6);
-    doc.text("PRICE", margin + 144, ty + 6);
-    doc.text("EST. EMI", pageWidth - margin - 3.5, ty + 6, { align: "right" });
-    return ty + 11;
-  };
-
-  y = drawTableHeader(y);
-
-  for (let i = 0; i < cars.length; i++) {
-    const c = cars[i];
-    if (y + 13 > pageHeight - footerReserved) {
-      doc.addPage();
-      drawBrandHeader(doc, dealer, null, {
-        isCover: false,
-        subTitle: `CARS BY RAJAT  |  SHORTLIST SUMMARY (${cars.length} CARS)`,
-      });
-      y = drawTableHeader(24);
-    }
-
-    const rowBg = i % 2 === 0 ? [248, 250, 252] : [255, 255, 255];
-    doc.setFillColor(rowBg[0], rowBg[1], rowBg[2]);
-    doc.setDrawColor(226, 232, 240);
-    doc.roundedRect(margin, y, contentWidth, 12, 1.5, 1.5, "FD");
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.5);
-    doc.setTextColor(194, 85, 10);
-    doc.text(String(i + 1), margin + 3.5, y + 7.2);
-
-    doc.setTextColor(15, 23, 42);
-    const nameTxt = doc.splitTextToSize(cleanPdfText(carTitle(c)), 72)[0] || cleanPdfText(carTitle(c));
-    doc.text(nameTxt, margin + 12, y + 5.5);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text(cleanPdfText(`${c.status}  •  ${ownerLabel(c.owners)}`), margin + 12, y + 9.8);
-
-    doc.setFontSize(8);
-    doc.setTextColor(51, 65, 85);
-    doc.text(cleanPdfText(`${c.fuel} · ${c.transmission}`), margin + 88, y + 5.5);
-    doc.text(cleanPdfText(formatKm(c.kmDriven)), margin + 88, y + 9.8);
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(15, 23, 42);
-    doc.text(pdfPrice(c.price), margin + 144, y + 7.2);
-
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(71, 85, 105);
-    doc.text(
-      c.status === "SOLD" ? "Sold" : `Rs. ${emi(c.price).toLocaleString("en-IN")}/mo`,
-      pageWidth - margin - 3.5,
-      y + 7.2,
-      { align: "right" }
-    );
-
-    y += 13.5;
-  }
-
-  // ── Individual Car Profile Pages ───────────────────────────────────
-  for (let i = 0; i < cars.length; i++) {
-    const car = cars[i];
-    const imgs = carImageSets[i] || [];
-    doc.addPage();
-    drawBrandHeader(doc, dealer, null, {
-      isCover: false,
-      subTitle: `CAR ${i + 1} OF ${cars.length}  |  ${cleanPdfText(carTitle(car))}`,
-      rightLabel: pdfPrice(car.price),
-    });
-
-    y = renderCarDetailsSection(doc, car, imgs, dealer, 24, {
-      carIndexBadge: `CAR ${i + 1} OF ${cars.length}`,
-      heroMaxHeight: 82,
-      galleryBoxHeight: 48,
-    });
-  }
-
-  if (y + 28 > pageHeight - footerReserved) {
-    doc.addPage();
-    drawBrandHeader(doc, dealer, null, {
-      isCover: false,
-      subTitle: "CARS BY RAJAT  |  NAGPUR SHOWROOM",
-    });
-    y = 24;
-  }
-
-  drawShowroomCtaBox(doc, dealer, y, dealer.pageUrl, "Browse Full Inventory ->");
-  addPdfFooters(doc, dealer);
-
-  const blob = doc.output("blob");
-  const fileName = `cars-by-rajat-${cars.length}-cars-catalogue.pdf`;
-  const file = new File([blob], fileName, { type: "application/pdf" });
-
-  return {
-    file,
-    blob,
-    pageCount: doc.getNumberOfPages(),
-    imageCount: totalImages,
   };
 }

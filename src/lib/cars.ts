@@ -1,10 +1,12 @@
 import { unstable_cache } from "next/cache";
 import type { Prisma } from "@prisma/client";
 import { prisma, tuneDb } from "./db";
-import { PAGE_SIZE } from "./constants";
+import { HOME_BUDGETS, PAGE_SIZE } from "./constants";
 import { carTitle } from "./format";
 
 export const PUBLIC_STATUSES = ["AVAILABLE", "BOOKED", "SOLD"];
+/** Cars a buyer can still get: what every "N Cars" count means. */
+const LIVE = { status: { in: ["AVAILABLE", "BOOKED"] } };
 
 const withImages = { images: { orderBy: { position: "asc" as const } } };
 export type CarWithImages = Prisma.CarGetPayload<{ include: typeof withImages }>;
@@ -14,6 +16,7 @@ export { imageUrl } from "./format";
 export type CarFilters = {
   q?: string;
   brand?: string;
+  model?: string;
   fuel?: string;
   transmission?: string;
   body?: string;
@@ -32,6 +35,7 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
   return {
     q: one("q"),
     brand: one("brand"),
+    model: one("model"),
     fuel: one("fuel"),
     transmission: one("transmission"),
     body: one("body"),
@@ -44,12 +48,13 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
 function buildWhere(f: CarFilters): Prisma.CarWhereInput {
   const where: Prisma.CarWhereInput = { status: { in: PUBLIC_STATUSES } };
   if (f.brand) where.brand = f.brand;
+  if (f.model) where.model = f.model;
   if (f.fuel) where.fuel = f.fuel;
   if (f.transmission) where.transmission = f.transmission;
   if (f.body) where.bodyType = f.body;
   if (f.budget && /^\d+-\d+$/.test(f.budget)) {
     const [min, max] = f.budget.split("-").map(Number);
-    where.price = max > 0 ? { gte: min, lte: max } : { gte: min };
+    where.price = max > 0 ? { gte: min, lt: max } : { gte: min };
   }
   if (f.q) {
     const terms = f.q.trim().split(/\s+/).slice(0, 5);
@@ -81,8 +86,10 @@ export const searchCars = unstable_cache(
     await tuneDb();
     const where = buildWhere(f);
     const page = f.page || 1;
-    const [total, cars] = await Promise.all([
+    const [total, available, cars] = await Promise.all([
       prisma.car.count({ where }),
+      // Same status set as the homepage budget/model counts, so the numbers match after a click.
+      prisma.car.count({ where: { ...where, ...LIVE } }),
       prisma.car.findMany({
         where,
         orderBy: buildOrder(f.sort),
@@ -91,7 +98,7 @@ export const searchCars = unstable_cache(
         include: { images: { orderBy: { position: "asc" }, take: 6 } },
       }),
     ]);
-    return { total, cars, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+    return { total, available, cars, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
   },
   ["search-cars"],
   { tags: ["cars"], revalidate: 600 }
@@ -172,6 +179,105 @@ export const getHomepageSections = unstable_cache(
   { tags: ["cars"], revalidate: 600 }
 );
 
+const firstImage = { images: { orderBy: { position: "asc" as const }, take: 1, select: { file: true, width: true, height: true } } };
+
+export type BudgetBracket = {
+  value: string;
+  label: string;
+  count: number;
+  image: { file: string; width: number; height: number } | null;
+};
+
+/** Live car count per homepage budget bracket, with one representative photo each. */
+export const getBudgetBrackets = unstable_cache(
+  async (): Promise<BudgetBracket[]> => {
+    await tuneDb();
+    return Promise.all(
+      HOME_BUDGETS.map(async (b) => {
+        const [min, max] = b.value.split("-").map(Number);
+        const where = { ...LIVE, price: max > 0 ? { gte: min, lt: max } : { gte: min } };
+        const [count, pick] = await Promise.all([
+          prisma.car.count({ where }),
+          prisma.car.findFirst({
+            where: { ...where, images: { some: {} } },
+            orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
+            select: firstImage,
+          }),
+        ]);
+        return { value: b.value, label: b.label, count, image: pick?.images[0] ?? null };
+      })
+    );
+  },
+  ["budget-brackets"],
+  { tags: ["cars"], revalidate: 600 }
+);
+
+export type ModelFolder = {
+  brand: string;
+  model: string;
+  bodyType: string | null;
+  minPrice: number;
+  count: number;
+  image: { file: string; width: number; height: number } | null;
+};
+
+/** In-stock cars grouped into one folder per brand + model. */
+export const getModelFolders = unstable_cache(
+  async (): Promise<ModelFolder[]> => {
+    await tuneDb();
+    const cars = await prisma.car.findMany({
+      where: LIVE,
+      orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
+      select: { brand: true, model: true, bodyType: true, price: true, ...firstImage },
+    });
+    const folders = new Map<string, ModelFolder>();
+    for (const c of cars) {
+      const key = `${c.brand}\u0000${c.model}`;
+      const f = folders.get(key);
+      if (!f) {
+        folders.set(key, {
+          brand: c.brand,
+          model: c.model,
+          bodyType: c.bodyType,
+          minPrice: c.price,
+          count: 1,
+          image: c.images[0] ?? null,
+        });
+        continue;
+      }
+      f.count++;
+      f.minPrice = Math.min(f.minPrice, c.price);
+      f.bodyType ??= c.bodyType;
+      f.image ??= c.images[0] ?? null;
+    }
+    return [...folders.values()].sort((a, b) => b.count - a.count || a.model.localeCompare(b.model));
+  },
+  ["model-folders"],
+  { tags: ["cars"], revalidate: 600 }
+);
+
+/** Brand → models listed in the catalogue, for the Make & Model picker. */
+export const getMakeModels = unstable_cache(
+  async () => {
+    const rows = await prisma.car.groupBy({
+      by: ["brand", "model"],
+      where: { status: { in: PUBLIC_STATUSES } },
+      _count: { _all: true },
+      orderBy: [{ brand: "asc" }, { model: "asc" }],
+    });
+    const out: { brand: string; models: { model: string; count: number }[] }[] = [];
+    for (const r of rows) {
+      const last = out[out.length - 1];
+      const m = { model: r.model, count: r._count._all };
+      if (last?.brand === r.brand) last.models.push(m);
+      else out.push({ brand: r.brand, models: [m] });
+    }
+    return out;
+  },
+  ["make-models"],
+  { tags: ["cars"], revalidate: 600 }
+);
+
 export const getCarBySlug = unstable_cache(
   async (slug: string) => {
     await tuneDb();
@@ -241,11 +347,12 @@ export const getEnquiryOptions = unstable_cache(
 
 export const getStats = unstable_cache(
   async () => {
-    const [available, sold] = await Promise.all([
+    const [available, live, sold] = await Promise.all([
       prisma.car.count({ where: { status: "AVAILABLE" } }),
+      prisma.car.count({ where: LIVE }),
       prisma.car.count({ where: { status: "SOLD" } }),
     ]);
-    return { available, sold };
+    return { available, live, sold };
   },
   ["public-stats"],
   { tags: ["cars"], revalidate: 600 }
