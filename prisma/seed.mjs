@@ -14,25 +14,29 @@ if (fs.existsSync(".env")) {
 }
 
 const prisma = new PrismaClient();
-const email = (process.env.SEED_ADMIN_EMAIL || "").toLowerCase().trim();
-const password = process.env.SEED_ADMIN_PASSWORD || "";
+if (!process.argv.includes("--cars-only")) {
+  const email = (process.env.SEED_ADMIN_EMAIL || "").toLowerCase().trim();
+  const password = process.env.SEED_ADMIN_PASSWORD || "";
 
-if (!email || password.length < 10) {
-  console.error("Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD (min 10 chars) in .env");
-  process.exit(1);
+
+  if (!email || password.length < 10) {
+    console.error("Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD (min 10 chars) in .env");
+    process.exit(1);
+  }
+
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing) {
+    console.log(`Admin ${email} already exists — skipping.`);
+  } else {
+    await prisma.user.create({
+      data: { name: "Rajat", email, role: "ADMIN", passwordHash: await bcrypt.hash(password, 12) },
+    });
+    console.log(`Created admin ${email}`);
+  }
 }
 
-const existing = await prisma.user.findUnique({ where: { email } });
-if (existing) {
-  console.log(`Admin ${email} already exists — skipping.`);
-} else {
-  await prisma.user.create({
-    data: { name: "Rajat", email, role: "ADMIN", passwordHash: await bcrypt.hash(password, 12) },
-  });
-  console.log(`Created admin ${email}`);
-}
-
-if (process.argv.includes("--demo")) {
+if (process.argv.includes("--demo") || process.argv.includes("--cars-only")) {
+  if (!process.env.DATABASE_URL?.startsWith("file:")) throw new Error("Demo cars require local SQLite.");
   const demo = [
     ["Hyundai", "Creta", "SX(O) 1.5 Diesel AT", 2021, 1475000, 38000, "Diesel", "Automatic", "SUV", 1, "MH-31"],
     ["Maruti Suzuki", "Swift", "ZXi Plus", 2020, 585000, 42000, "Petrol", "Manual", "Hatchback", 1, "MH-31"],
@@ -44,14 +48,16 @@ if (process.argv.includes("--demo")) {
     ["Tata", "Nexon", "XZ Plus", 2020, 799000, 47000, "Petrol", "Manual", "SUV", 2, "MH-31"],
   ];
   for (const [brand, model, variant, year, price, kmDriven, fuel, transmission, bodyType, owners, regState] of demo) {
-    const slug = `${year}-${brand}-${model}-${variant}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const file = "sample-" + model.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const slug = "demo-" + `${year}-${brand}-${model}-${variant}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     await prisma.car.upsert({
       where: { slug },
       update: {},
       create: {
-        slug, brand, model, variant, year, price, kmDriven, fuel, transmission, bodyType, owners, regState,
-        description: "Well maintained, single-hand driven car with complete service history. Inspected and ready for delivery.",
+        slug, brand, model, variant: variant + " (Demo)", year, price, kmDriven, fuel, transmission, bodyType, owners, regState,
+        description: "Demo listing only. Illustrative image and sample details. This vehicle is not for sale.",
         features: "Touchscreen infotainment, Reverse camera, Alloy wheels, Automatic climate control, Push button start",
+        images: { create: { file, width: 539, height: 358 } },
         featured: true,
         insurance: "Comprehensive",
       },

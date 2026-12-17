@@ -24,15 +24,18 @@ export type CarFormValues = {
 
 /** Downscale big phone photos in the browser before upload (saves data & time). */
 async function shrink(file: File): Promise<File> {
-  if (!file.type.startsWith("image/") || file.size < 900_000) return file;
+  if (!file.type.startsWith("image/") || file.size < 1_500_000) return file;
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: "from-image" } as ImageBitmapOptions);
     const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bmp.width * scale);
     canvas.height = Math.round(bmp.height * scale);
-    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.86));
+    const ctx = canvas.getContext("2d")!;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.95));
     return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
   } catch {
     return file;
@@ -89,7 +92,14 @@ export function CarForm({ initial }: { initial?: CarFormValues }) {
     const arr = Array.from(list).filter((f) => f.type.startsWith("image/") || /\.(heic|heif)$/i.test(f.name));
     if (!arr.length) return;
     setPreparing(true);
-    const prepared = await Promise.all(arr.map(shrink));
+    // Decode one phone photo at a time to avoid exhausting mobile memory.
+    const prepared: File[] = [];
+    const existingBytes = items.reduce((sum, it) => sum + (it.kind === "new" ? it.img.file.size : 0), 0);
+    // Keep originals for a single server encode whenever the batch fits the 60 MB action limit.
+    const largeBatch = arr.reduce((sum, file) => sum + file.size, existingBytes) > 55 * 1024 * 1024;
+    for (const file of arr) {
+      prepared.push(largeBatch || file.size > 12 * 1024 * 1024 ? await shrink(file) : file);
+    }
     setPreparing(false);
     setItems((cur) => [
       ...cur,
@@ -124,6 +134,10 @@ export function CarForm({ initial }: { initial?: CarFormValues }) {
     fd.set("imageOrder", order.join(","));
     fd.set("removeImages", removed.join(","));
     for (const it of items) if (it.kind === "new") fd.append("photos", it.img.file);
+    if (fd.getAll("photos").reduce((n, f) => n + (f instanceof File ? f.size : 0), 0) > 59 * 1024 * 1024) {
+      window.alert("Please save fewer photos at once, then add the remaining photos.");
+      return;
+    }
     startTransition(() => action(fd));
   };
 

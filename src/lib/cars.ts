@@ -4,9 +4,9 @@ import { prisma, tuneDb } from "./db";
 import { HOME_BUDGETS, PAGE_SIZE } from "./constants";
 import { carTitle } from "./format";
 
-export const PUBLIC_STATUSES = ["AVAILABLE", "BOOKED", "SOLD"];
+export const PUBLIC_STATUSES = ["AVAILABLE", "BOOKED"];
 /** Cars a buyer can still get: what every "N Cars" count means. */
-const LIVE = { status: { in: ["AVAILABLE", "BOOKED"] } };
+const LIVE = { status: { in: PUBLIC_STATUSES } };
 
 const withImages = { images: { orderBy: { position: "asc" as const } } };
 export type CarWithImages = Prisma.CarGetPayload<{ include: typeof withImages }>;
@@ -86,10 +86,8 @@ export const searchCars = unstable_cache(
     await tuneDb();
     const where = buildWhere(f);
     const page = f.page || 1;
-    const [total, available, cars] = await Promise.all([
+    const [total, cars] = await Promise.all([
       prisma.car.count({ where }),
-      // Same status set as the homepage budget/model counts, so the numbers match after a click.
-      prisma.car.count({ where: { ...where, ...LIVE } }),
       prisma.car.findMany({
         where,
         orderBy: buildOrder(f.sort),
@@ -98,7 +96,7 @@ export const searchCars = unstable_cache(
         include: { images: { orderBy: { position: "asc" }, take: 6 } },
       }),
     ]);
-    return { total, available, cars, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+    return { total, available: total, cars, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
   },
   ["search-cars"],
   { tags: ["cars"], revalidate: 600 }
@@ -208,7 +206,7 @@ export const getBudgetBrackets = unstable_cache(
       })
     );
   },
-  ["budget-brackets"],
+  ["budget-brackets", ...HOME_BUDGETS.map((b) => b.value + ":" + b.label)],
   { tags: ["cars"], revalidate: 600 }
 );
 
