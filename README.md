@@ -20,7 +20,7 @@ npm run db:seed             # creates the first admin from SEED_ADMIN_EMAIL / SE
 npm run build && npm start  # http://localhost:3000  — admin at /admin
 ```
 
-Add vehicles through the admin panel at `/admin/cars/new`.
+Add vehicles through the admin panel at `/admin/cars/new`. The committed demo inventory is intentionally empty.
 
 Regenerate logo / favicon / OG / hero images after changing `assets/`: `npm run assets`.
 
