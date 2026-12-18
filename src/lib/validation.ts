@@ -47,6 +47,12 @@ export const carSchema = z.object({
   variant: optional(80),
   year: z.coerce.number().int().min(1990, "Year looks wrong").max(new Date().getFullYear() + 1, "Year looks wrong"),
   price: z.coerce.number().int().min(10000, "Price must be at least ₹10,000").max(500_000_000),
+  oldPrice: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? Number(v.replace(/[,\s]/g, "")) : null))
+    .pipe(z.number().int("Enter a whole amount").min(10000, "Enter the full amount, e.g. 790000").max(500_000_000).nullable()),
   kmDriven: z.coerce.number().int().min(0).max(2_000_000),
   fuel: z.enum(FUELS),
   transmission: z.enum(TRANSMISSIONS),

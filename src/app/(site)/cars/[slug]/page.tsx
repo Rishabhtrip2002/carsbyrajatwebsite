@@ -9,6 +9,8 @@ import { EnquiryForm } from "@/components/site/EnquiryForm";
 import { CarSectionSlider } from "@/components/site/CarSectionSlider";
 import { ViewBeacon } from "@/components/site/ViewBeacon";
 import { EmiCalculator } from "@/components/site/EmiCalculator";
+import { AdSlide } from "@/components/site/Ads";
+import { adClickHref, getAds } from "@/lib/ads";
 import { ShareCarPdfButton } from "@/components/site/ShareCarPdfButton";
 import {
   CalendarIcon, CheckIcon, FuelIcon, GaugeIcon, GearIcon, PhoneIcon, ShieldIcon, UserIcon, WhatsAppIcon, CarIcon, DocIcon, PinIcon,
@@ -47,7 +49,9 @@ export default async function CarPage({ params }: { params: Params }) {
   const { slug } = await params;
   const car = await getCarBySlug(slug);
   if (!car) notFound();
-  const [similar, s] = await Promise.all([getSimilarCars(car.id, car.brand, car.price), getSettings()]);
+  const [similar, s, ads] = await Promise.all([getSimilarCars(car.id, car.brand, car.price), getSettings(), getAds("CAR_PAGE")]);
+  // Rotate between live ads per car so every car page doesn't show the same one.
+  const ad = ads.length ? ads[[...car.id].reduce((n, ch) => n + ch.charCodeAt(0), 0) % ads.length] : null;
   const title = carTitle(car);
   const sold = car.status === "SOLD";
   const features = (car.features || "").split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
@@ -160,7 +164,12 @@ export default async function CarPage({ params }: { params: Params }) {
               </div>
 
               <div className="mt-3 flex items-end justify-between gap-3">
-                <p className="font-display text-2xl font-extrabold leading-none text-ink-900 sm:text-3xl">{formatPrice(car.price)}</p>
+                <div>
+                  {car.oldPrice && car.oldPrice > car.price && (
+                    <p className="mb-1 text-sm text-ink-400 line-through">{formatPrice(car.oldPrice)}</p>
+                  )}
+                  <p className="font-display text-2xl font-extrabold leading-none text-ink-900 sm:text-3xl">{formatPrice(car.price)}</p>
+                </div>
                 {!sold && (
                   <p className="text-right text-xs text-ink-500">
                     EMI from <span className="block font-display text-base font-bold text-brand-600">₹{emi(car.price).toLocaleString("en-IN")}/mo*</span>
@@ -220,6 +229,14 @@ export default async function CarPage({ params }: { params: Params }) {
         <section className="border-t border-slate-200/80 py-10 sm:py-14" aria-label="EMI calculator">
           <div className="container-x">
             <EmiCalculator price={car.price} carTitle={title} whatsapp={s.whatsapp} />
+          </div>
+        </section>
+      )}
+
+      {ad && (
+        <section className="border-t border-slate-200/80 py-8 sm:py-12" aria-label="Offer">
+          <div className="container-x">
+            <AdSlide ad={{ ...ad, imageSrc: ad.image ? imageUrl(ad.image, 1200) : null, href: adClickHref(ad.id) }} />
           </div>
         </section>
       )}

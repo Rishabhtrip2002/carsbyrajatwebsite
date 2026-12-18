@@ -18,7 +18,7 @@ const HOTSPOTS = [
   { x: 84, y: 40, label: "Accident history verified" },
 ];
 
-/** Ink wordmark with a gold spotlight that follows the cursor (drifts on its own on touch devices). */
+/** Ink wordmark with a gold glow that sweeps continuously and follows the cursor while it moves. */
 function HeroWordmark() {
   const svgRef = useRef<SVGSVGElement>(null);
   const x = useMotionValue(-400);
@@ -27,21 +27,40 @@ function HeroWordmark() {
   const sy = useSpring(y, { stiffness: 140, damping: 22 });
 
   useEffect(() => {
-    // One intro sweep from the first letter to the last once the wordmark has risen; then it waits for the cursor.
-    const intro = animate(x, [-400, 2000], { duration: 1.8, delay: 1.2, ease: "easeInOut" });
+    // The gold glow sweeps across the letters non-stop; a mouse takes over while it moves, then the sweep resumes.
+    let sweep: ReturnType<typeof animate> | null = null;
+    let resume: ReturnType<typeof setTimeout> | undefined;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const startSweep = () => {
+      sweep?.stop();
+      if (still) return;
+      y.set(150);
+      sweep = animate(x, [-300, 1900], { duration: 3.4, ease: "easeInOut", repeat: Infinity, repeatType: "reverse", repeatDelay: 0.3 });
+    };
+    const intro = setTimeout(startSweep, 1200);
     const section = svgRef.current?.closest("section");
     const onMove = (e: PointerEvent) => {
       const svg = svgRef.current;
       if (e.pointerType !== "mouse" || !svg) return;
-      intro.stop();
+      sweep?.stop();
+      clearTimeout(resume);
       const r = svg.getBoundingClientRect();
       x.set(((e.clientX - r.left) / r.width) * 1600);
       y.set(((e.clientY - r.top) / r.height) * 260);
+      resume = setTimeout(startSweep, 1800);
+    };
+    const onLeave = () => {
+      clearTimeout(resume);
+      startSweep();
     };
     section?.addEventListener("pointermove", onMove);
+    section?.addEventListener("pointerleave", onLeave);
     return () => {
-      intro.stop();
+      clearTimeout(intro);
+      clearTimeout(resume);
+      sweep?.stop();
       section?.removeEventListener("pointermove", onMove);
+      section?.removeEventListener("pointerleave", onLeave);
     };
   }, [x, y]);
 

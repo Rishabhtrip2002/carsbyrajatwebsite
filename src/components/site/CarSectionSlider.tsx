@@ -27,7 +27,7 @@ export function CarSectionSlider({
   viewAllText = "View all",
   whatsapp,
   priorityFirst = false,
-  itemClassName = "w-[70vw] max-w-[260px] sm:w-[250px] md:w-[265px]",
+  itemClassName = "w-[84vw] max-w-[330px] sm:w-[310px]",
 }: CarSectionSliderProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -90,7 +90,7 @@ export function CarSectionSlider({
   const scroll = (direction: "left" | "right") => {
     if (!scrollRef.current) return;
     // Calculate scroll amount: roughly one or two card widths + gap (~265px)
-    const cardWidth = 265;
+    const cardWidth = 320;
     const current = scrollRef.current.scrollLeft;
     const target = direction === "left" ? current - cardWidth * 1.5 : current + cardWidth * 1.5;
     scrollRef.current.scrollTo({

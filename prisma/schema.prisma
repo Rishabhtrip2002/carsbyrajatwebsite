@@ -1,11 +1,9 @@
-// SQLite is fast and zero-maintenance for a single-server deployment (100k+ visits/month is easy).
-// To move to PostgreSQL later: change provider to "postgresql" and DATABASE_URL.
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -30,6 +28,7 @@ model Car {
   variant       String?
   year          Int
   price         Int // in INR
+  oldPrice      Int? // optional "was" price, shown struck through when higher than price
   kmDriven      Int
   fuel          String // Petrol | Diesel | CNG | Electric | Hybrid
   transmission  String // Manual | Automatic
@@ -42,11 +41,14 @@ model Car {
   features      String? // comma or newline separated
   status        String     @default("AVAILABLE") // AVAILABLE | BOOKED | SOLD | HIDDEN
   featured      Boolean    @default(false)
+  featuredRank  Int? // order in the homepage Featured slider (admin Placement page); null = after ranked ones
+  pinRank       Int? // pinned to the top of the catalogue in this order; null = not pinned
   soldAt        DateTime?
   views         Int        @default(0)
   images        CarImage[]
   enquiries     Enquiry[]
   requirements  Requirement[]
+  ads           Ad[]
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
@@ -162,4 +164,26 @@ model FollowUp {
   updatedAt DateTime  @updatedAt
 
   @@index([status, dueAt])
+}
+
+/// Promotional banners managed from Admin → Ads.
+model Ad {
+  id        String    @id @default(cuid())
+  title     String
+  subtitle  String?
+  cta       String? // button text, e.g. "View offer"
+  href      String? // where a click goes: "/cars/..." or https://...; falls back to the linked car
+  image     String? // processed upload base name (same pipeline as car photos)
+  carId     String? // optional car being promoted; its photo is used when no image is uploaded
+  car       Car?      @relation(fields: [carId], references: [id], onDelete: SetNull)
+  placement String // HOME_BANNER | CATALOGUE | CAR_PAGE
+  active    Boolean   @default(true)
+  position  Int       @default(0)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  clicks    Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([placement, active, position])
 }

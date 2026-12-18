@@ -13,6 +13,8 @@ import { carTitle, slugify } from "@/lib/format";
 import { deleteImageFiles, processUpload } from "@/lib/images";
 import { LEAD_STATUSES, CAR_STATUSES } from "@/lib/constants";
 import { SETTING_KEYS } from "@/lib/site";
+import { ROTATION_KEYS } from "@/lib/placement";
+import { AD_PLACEMENTS, isSafeAdHref } from "@/lib/ads";
 import { matchCarForRequirement, matchRequirementsForCar } from "@/lib/requirements";
 
 export type ActionResult = { ok?: boolean; error?: string; fieldErrors?: Record<string, string>; id?: string; message?: string } | null;
@@ -82,6 +84,9 @@ export async function saveCar(_prev: ActionResult, form: FormData): Promise<Acti
     return { error: "Please fix the highlighted fields.", fieldErrors: e.fieldErrors };
   }
   const d = parsed.data;
+  if (d.oldPrice !== null && d.oldPrice <= d.price) {
+    return { error: "Please fix the highlighted fields.", fieldErrors: { oldPrice: "Old price must be higher than the selling price (or leave it empty)." } };
+  }
 
   const existing = id ? await prisma.car.findUnique({ where: { id }, include: { images: true } }) : null;
   if (id && !existing) return { error: "Car not found (it may have been deleted)." };
@@ -441,4 +446,168 @@ export async function deleteFollowUp(id: string) {
   const user = await assertUser();
   await prisma.followUp.delete({ where: { id } });
   await audit(user, "followup.delete", id);
+}
+
+/* ───────────── PLACEMENT ───────────── */
+
+const idList = z.array(z.string().regex(/^[a-z0-9]{10,40}$/i)).max(300);
+
+/** Featured slider = exactly `ids`, in this order. `removed` cars stop being featured. */
+export async function saveFeaturedOrder(ids: string[], removed: string[] = []) {
+  const user = await assertUser();
+  const list = idList.parse(ids);
+  const drop = idList.parse(removed).filter((id) => !list.includes(id));
+  await prisma.$transaction([
+    prisma.car.updateMany({ where: { featuredRank: { not: null } }, data: { featuredRank: null } }),
+    prisma.car.updateMany({ where: { id: { in: drop } }, data: { featured: false } }),
+    ...list.map((id, i) => prisma.car.update({ where: { id }, data: { featured: true, featuredRank: i } })),
+  ]);
+  revalidateTag("cars");
+  await audit(user, "placement.featured", `${list.length} cars`);
+}
+
+/** Cars pinned to the top of Buy Cars ("Recommended" sort), in this order. */
+export async function savePinnedOrder(ids: string[]) {
+  const user = await assertUser();
+  const list = idList.parse(ids);
+  await prisma.$transaction([
+    prisma.car.updateMany({ where: { pinRank: { not: null } }, data: { pinRank: null } }),
+    ...list.map((id, i) => prisma.car.update({ where: { id }, data: { pinRank: i } })),
+  ]);
+  revalidateTag("cars");
+  await audit(user, "placement.pinned", `${list.length} cars`);
+}
+
+const rotationSchema = z.object({
+  enabled: z.preprocess((v) => v === "on", z.boolean()),
+  days: z.coerce.number({ invalid_type_error: "Enter a number of days" }).int().min(7, "At least 7 days").max(365, "At most 365 days"),
+  slots: z.coerce.number({ invalid_type_error: "Enter how many cars" }).int().min(1, "At least 1 car").max(12, "At most 12 cars"),
+});
+
+export async function saveRotation(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  let user;
+  try {
+    user = await assertUser();
+  } catch {
+    return { error: "Your session has expired. Please sign in again." };
+  }
+  const parsed = rotationSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) {
+    const e = firstError(parsed.error);
+    return { error: e.message, fieldErrors: e.fieldErrors };
+  }
+  const v = { [ROTATION_KEYS.enabled]: parsed.data.enabled ? "1" : "0", [ROTATION_KEYS.days]: String(parsed.data.days), [ROTATION_KEYS.slots]: String(parsed.data.slots) };
+  await prisma.$transaction(Object.entries(v).map(([key, value]) => prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value } })));
+  revalidateTag("cars");
+  revalidateTag("settings");
+  await audit(user, "placement.rotation", JSON.stringify(parsed.data));
+  return { ok: true, message: parsed.data.enabled ? "Saved — older cars will take turns at the top every Monday." : "Saved — weekly rotation is off." };
+}
+
+/* ───────────── ADS ───────────── */
+
+const istDate = (end: boolean) =>
+  z.string().optional().transform((v, ctx) => {
+    if (!v) return null;
+    const d = new Date(`${v}T${end ? "23:59:59" : "00:00:00"}+05:30`);
+    if (Number.isNaN(d.getTime())) {
+      ctx.addIssue({ code: "custom", message: "Pick a valid date" });
+      return z.NEVER;
+    }
+    return d;
+  });
+
+const adSchema = z.object({
+  title: z.string().trim().min(2, "Enter a headline").max(80),
+  subtitle: optText(140),
+  cta: optText(30),
+  href: optText(500).refine((v) => !v || isSafeAdHref(v), "Link must start with / (this website) or https://"),
+  placement: z.enum(AD_PLACEMENTS.map((p) => p.value) as [string, ...string[]], { errorMap: () => ({ message: "Choose where to show it" }) }),
+  carId: z.string().regex(/^[a-z0-9]{10,40}$/i).optional().or(z.literal("")).transform((v) => v || null),
+  startsAt: istDate(false),
+  endsAt: istDate(true),
+  active: z.preprocess((v) => v === "on", z.boolean()),
+});
+
+export async function saveAd(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  let user;
+  try {
+    user = await assertUser();
+  } catch {
+    return { error: "Your session has expired. Please sign in again." };
+  }
+  const id = String(form.get("id") || "") || undefined;
+  const parsed = adSchema.safeParse(Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string")));
+  if (!parsed.success) return { error: "Please fix the highlighted fields.", fieldErrors: firstError(parsed.error).fieldErrors };
+  const d = parsed.data;
+  if (d.startsAt && d.endsAt && d.endsAt < d.startsAt) return { error: "Please fix the highlighted fields.", fieldErrors: { endsAt: "End date is before the start date" } };
+
+  const existing = id ? await prisma.ad.findUnique({ where: { id } }) : null;
+  if (id && !existing) return { error: "Ad not found (it may have been deleted)." };
+  if (d.carId && !(await prisma.car.findUnique({ where: { id: d.carId }, select: { id: true } }))) d.carId = null;
+
+  const photo = form.get("image");
+  const removeImage = form.get("removeImage") === "1";
+  let image = removeImage ? null : existing?.image ?? null;
+  let uploaded: string | null = null;
+  if (photo instanceof File && photo.size > 0) {
+    try {
+      uploaded = (await processUpload(photo)).file;
+      image = uploaded;
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : "Image upload failed." };
+    }
+  }
+  if (!image && !d.carId) {
+    if (uploaded) await deleteImageFiles(uploaded);
+    return { error: "Please fix the highlighted fields.", fieldErrors: { image: "Upload a banner image or choose a car to promote" } };
+  }
+
+  const data = { ...d, image };
+  let ad;
+  try {
+    ad = id
+      ? await prisma.ad.update({ where: { id }, data })
+      : await prisma.ad.create({ data: { ...data, position: await prisma.ad.count({ where: { placement: d.placement } }) } });
+  } catch (err) {
+    console.error(err);
+    if (uploaded) await deleteImageFiles(uploaded);
+    return { error: "Could not save the ad. Please try again." };
+  }
+  if (existing?.image && existing.image !== image) await deleteImageFiles(existing.image);
+  revalidateTag("ads");
+  await audit(user, id ? "ad.update" : "ad.create", `${ad.title} (${ad.id})`);
+  return { ok: true, id: ad.id, message: id ? "Ad updated — changes are live." : "Ad created." };
+}
+
+export async function toggleAd(id: string) {
+  const user = await assertUser();
+  const ad = await prisma.ad.findUniqueOrThrow({ where: { id }, select: { active: true } });
+  await prisma.ad.update({ where: { id }, data: { active: !ad.active } });
+  revalidateTag("ads");
+  await audit(user, "ad.toggle", id);
+}
+
+/** Swaps the ad with its neighbour in the same placement. */
+export async function moveAd(id: string, dir: -1 | 1) {
+  const user = await assertUser();
+  const ad = await prisma.ad.findUniqueOrThrow({ where: { id } });
+  const list = await prisma.ad.findMany({ where: { placement: ad.placement }, orderBy: [{ position: "asc" }, { createdAt: "desc" }], select: { id: true } });
+  const i = list.findIndex((a) => a.id === id);
+  const j = i + dir;
+  if (j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  await prisma.$transaction(list.map((a, pos) => prisma.ad.update({ where: { id: a.id }, data: { position: pos } })));
+  revalidateTag("ads");
+  await audit(user, "ad.move", id);
+}
+
+export async function deleteAd(id: string) {
+  const user = await assertUser();
+  const ad = await prisma.ad.findUnique({ where: { id } });
+  if (!ad) return;
+  await prisma.ad.delete({ where: { id } });
+  if (ad.image) await deleteImageFiles(ad.image);
+  revalidateTag("ads");
+  await audit(user, "ad.delete", ad.title);
 }

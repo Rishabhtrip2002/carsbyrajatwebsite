@@ -8,6 +8,17 @@ export function formatPrice(inr: number) {
 function trim(n: number) {
   return n.toFixed(2).replace(/\.?0+$/, "");
 }
+/** Card price: "₹7.14 lakh", "₹1.25 Cr". */
+export function priceLakh(inr: number) {
+  if (inr >= 10000000) return `₹${trim(inr / 10000000)} Cr`;
+  if (inr >= 100000) return `₹${(inr / 100000).toFixed(2)} lakh`;
+  return `₹${inr.toLocaleString("en-IN")}`;
+}
+/** Struck-through "was" price: "₹7.90L". */
+export function priceShort(inr: number) {
+  if (inr >= 10000000) return `₹${(inr / 10000000).toFixed(2)}Cr`;
+  return `₹${(inr / 100000).toFixed(2)}L`;
+}
 export const formatKm = (km: number) => `${km.toLocaleString("en-IN")} km`;
 export const ownerLabel = (n: number) =>
   n === 1 ? "1st Owner" : n === 2 ? "2nd Owner" : n === 3 ? "3rd Owner" : `${n}th Owner`;

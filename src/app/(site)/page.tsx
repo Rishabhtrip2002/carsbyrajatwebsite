@@ -2,9 +2,13 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { getBrands, getBudgetBrackets, getEnquiryOptions, getHomepageSections, getModelFolders, getStats } from "@/lib/cars";
 import { getSettings, telHref, waHref } from "@/lib/site";
+import { adClickHref, getAds } from "@/lib/ads";
+import { imageUrl } from "@/lib/format";
 import { CarSectionSlider } from "@/components/site/CarSectionSlider";
 import { BudgetSection } from "@/components/site/BudgetSection";
 import { ModelExplorer } from "@/components/site/ModelExplorer";
+import { AdCarousel } from "@/components/site/AdCarousel";
+import { EmiWidget } from "@/components/site/EmiWidget";
 import { HomeHero } from "@/components/site/HomeHero";
 import { EnquiryForm } from "@/components/site/EnquiryForm";
 import { Faq, faqJsonLd } from "@/components/site/Faq";
@@ -32,7 +36,7 @@ const WHY = [
 const FALLBACK_BRANDS = ["Maruti Suzuki", "Hyundai", "Tata", "Mahindra", "Kia", "Toyota", "Honda", "MG", "Skoda", "Mercedes-Benz", "BMW", "Audi"];
 
 export default async function HomePage() {
-  const [sections, brands, options, stats, s, brackets, folders] = await Promise.all([
+  const [sections, brands, options, stats, s, brackets, folders, ads] = await Promise.all([
     getHomepageSections(),
     getBrands(),
     getEnquiryOptions(),
@@ -40,6 +44,7 @@ export default async function HomePage() {
     getSettings(),
     getBudgetBrackets(),
     getModelFolders(),
+    getAds("HOME_BANNER"),
   ]);
   const wa = waHref(s.whatsapp, "Hi Cars By Rajat, I'm looking for a car. Please help me choose.");
   const brandNames = brands.map((b) => b.brand);
@@ -53,6 +58,14 @@ export default async function HomePage() {
       <section aria-label="Brands" className="border-y border-ink-100 bg-white py-6">
         <Marquee items={marquee} />
       </section>
+
+      {ads.length > 0 && (
+        <section aria-label="Offers" className="container-x pt-6 sm:pt-10">
+          <AdCarousel
+            ads={ads.map((a) => ({ ...a, imageSrc: a.image ? imageUrl(a.image, 1200) : null, href: adClickHref(a.id) }))}
+          />
+        </section>
+      )}
 
       <BudgetSection brackets={brackets} total={stats.live} />
       <ModelExplorer folders={folders} />
@@ -176,6 +189,16 @@ export default async function HomePage() {
               />
             </div>
           )}
+        </div>
+      </section>
+
+      {/* ───────────── EMI CALCULATOR ───────────── */}
+      <section className="bg-[#f7f7fa] py-14 sm:py-20" aria-labelledby="emi-h">
+        <div className="container-x max-w-5xl">
+          <h2 id="emi-h" className="mb-6 text-center font-display text-2xl font-bold tracking-tight text-ink-900 sm:mb-10 sm:text-4xl">
+            Used car loan <span className="text-brand-gradient">EMI Calculator</span>
+          </h2>
+          <EmiWidget />
         </div>
       </section>
 

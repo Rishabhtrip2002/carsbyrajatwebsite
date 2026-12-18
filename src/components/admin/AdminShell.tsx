@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { logout } from "@/app/admin/actions";
 import type { SessionUser } from "@/lib/auth";
 import {
-  AlertIcon, CalendarIcon, CarIcon, DocIcon, CloseIcon, ExternalIcon, GridIcon, InboxIcon, LogoutIcon, MenuIcon, PlusIcon, SettingsIcon, UserIcon, UsersIcon,
+  AlertIcon, CalendarIcon, CarIcon, DocIcon, CloseIcon, ExternalIcon, GridIcon, InboxIcon, LayersIcon, LogoutIcon, MegaphoneIcon, MenuIcon, PlusIcon, SettingsIcon, UserIcon, UsersIcon,
 } from "@/components/icons";
 
 export function AdminShell({ user, newLeads, openRequirements, dueFollowUps, children }: { user: SessionUser; newLeads: number; openRequirements: number; dueFollowUps: number; children: React.ReactNode }) {
@@ -17,6 +17,8 @@ export function AdminShell({ user, newLeads, openRequirements, dueFollowUps, chi
   const nav = [
     { href: "/admin", label: "Dashboard", icon: GridIcon, exact: true },
     { href: "/admin/cars", label: "Cars", icon: CarIcon },
+    { href: "/admin/placement", label: "Placement", icon: LayersIcon },
+    { href: "/admin/ads", label: "Ads", icon: MegaphoneIcon },
     { href: "/admin/leads", label: "Enquiries", icon: InboxIcon, badge: newLeads },
     { href: "/admin/requirements", label: "Requirements", icon: DocIcon, badge: openRequirements },
     { href: "/admin/follow-ups", label: "Follow-ups", icon: CalendarIcon, badge: dueFollowUps },

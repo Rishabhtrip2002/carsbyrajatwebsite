@@ -16,7 +16,7 @@ type Item = { kind: "old"; img: ExistingImg } | { kind: "new"; img: NewImg };
 export type CarFormValues = {
   id?: string;
   slug?: string;
-  brand?: string; model?: string; variant?: string | null; year?: number; price?: number; kmDriven?: number;
+  brand?: string; model?: string; variant?: string | null; year?: number; price?: number; oldPrice?: number | null; kmDriven?: number;
   fuel?: string; transmission?: string; bodyType?: string | null; owners?: number; color?: string | null;
   regState?: string | null; insurance?: string | null; description?: string | null; features?: string | null;
   status?: string; featured?: boolean; images?: ExistingImg[];
@@ -233,6 +233,9 @@ export function CarForm({ initial }: { initial?: CarFormValues }) {
             </F>
             <F error={err.price} name="price" label="Price (₹)" required hint={price ? formatPrice(price) : "Full amount, e.g. 1475000"}>
               <input id="price" name="price" type="number" inputMode="numeric" min={10000} step={1000} defaultValue={initial?.price ?? ""} required onChange={(e) => setPrice(Number(e.target.value) || 0)} className="field" aria-invalid={!!err.price} />
+            </F>
+            <F error={err.oldPrice} name="oldPrice" label="Old price (₹, optional)" hint="Shown struck through next to the price, e.g. ₹7.90L → ₹7.14 lakh">
+              <input id="oldPrice" name="oldPrice" type="number" inputMode="numeric" min={10000} step={1000} defaultValue={initial?.oldPrice ?? ""} className="field" aria-invalid={!!err.oldPrice} />
             </F>
             <F error={err.kmDriven} name="kmDriven" label="KM driven" required>
               <input id="kmDriven" name="kmDriven" type="number" inputMode="numeric" min={0} defaultValue={initial?.kmDriven ?? ""} required className="field" aria-invalid={!!err.kmDriven} />

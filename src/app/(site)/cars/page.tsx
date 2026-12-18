@@ -1,7 +1,11 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { getBrands, getMakeModels, parseFilters, searchCars } from "@/lib/cars";
 import { getSettings, waHref } from "@/lib/site";
+import { adClickHref, getAds } from "@/lib/ads";
+import { imageUrl } from "@/lib/format";
+import { AdCard } from "@/components/site/Ads";
 import { CarCard } from "@/components/site/CarCard";
 import { CatalogueToolbar } from "@/components/site/CatalogueToolbar";
 import { Filters } from "@/components/site/Filters";
@@ -26,12 +30,20 @@ export default async function CarsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const f = parseFilters(sp);
   const page = f.page || 1;
-  const [{ cars, available, pages }, brands, makeModels, s] = await Promise.all([
+  const [{ cars, available, pages }, brands, makeModels, s, ads] = await Promise.all([
     searchCars(f),
     getBrands(),
     getMakeModels(),
     getSettings(),
+    getAds("CATALOGUE"),
   ]);
+  // One ad after every AD_EVERY cars, cycling through the live ads (offset by page so each page shows a different one first).
+  const AD_EVERY = 6;
+  const adAfter = (idx: number) => {
+    if (!ads.length || (idx + 1) % AD_EVERY !== 0 || idx === cars.length - 1) return null;
+    const a = ads[((idx + 1) / AD_EVERY - 1 + (page - 1)) % ads.length];
+    return { ...a, imageSrc: a.image ? imageUrl(a.image, 1200) : null, href: adClickHref(a.id) };
+  };
 
   const pageHref = (p: number) => {
     const q = new URLSearchParams();
@@ -65,11 +77,21 @@ export default async function CarsPage({ searchParams }: { searchParams: SP }) {
           {cars.length > 0 ? (
             <>
               <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 xl:grid-cols-3">
-                {cars.map((car, idx) => (
-                  <li key={car.id}>
-                    <CarCard car={car} priority={idx < 2} whatsapp={s.whatsapp} />
-                  </li>
-                ))}
+                {cars.map((car, idx) => {
+                  const ad = adAfter(idx);
+                  return (
+                    <Fragment key={car.id}>
+                      <li>
+                        <CarCard car={car} priority={idx < 2} whatsapp={s.whatsapp} />
+                      </li>
+                      {ad && (
+                        <li>
+                          <AdCard ad={ad} />
+                        </li>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </ul>
               {pages > 1 && (
                 <nav aria-label="Pagination" className="mt-10 flex flex-wrap items-center justify-center gap-2">

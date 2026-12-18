@@ -3,24 +3,9 @@
 import { useState, useRef, useEffect, useCallback, MouseEvent, TouchEvent, type PointerEvent } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import {
-  carTitle,
-  emi,
-  formatKm,
-  formatPrice,
-  ownerLabel,
-} from "@/lib/format";
+import { emi, formatKm, priceLakh, priceShort } from "@/lib/format";
 import { imageUrl } from "@/lib/format";
-import {
-  CarIcon,
-  CheckIcon,
-  ClockIcon,
-  HeartIcon,
-  SpeakerIcon,
-  ArrowLeft,
-  ArrowRight,
-  ShieldIcon,
-} from "@/components/icons";
+import { CarIcon, CheckIcon, HeartIcon, ArrowLeft, ArrowRight, PinIcon } from "@/components/icons";
 import { QuoteModal } from "./QuoteModal";
 import { usePdfSelection } from "./PdfSelectionProvider";
 
@@ -32,6 +17,7 @@ export type CardCar = {
   variant: string | null;
   year: number;
   price: number;
+  oldPrice?: number | null;
   kmDriven: number;
   fuel: string;
   transmission: string;
@@ -53,7 +39,7 @@ export function CarCard({
 }) {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isFavorite, setIsFavorite] = useState(false);
-  const [modalMode, setModalMode] = useState<"quote" | "buy" | null>(null);
+  const [modalMode, setModalMode] = useState<"quote" | null>(null);
 
   const { isSelected, toggleCar, selectionMode } = usePdfSelection();
   const selectedForPdf = isSelected(car.slug);
@@ -190,9 +176,13 @@ export function CarCard({
     touchEndX.current = null;
   };
 
-  const formattedTitle = carTitle(car);
-  const regPlate = car.regState ? car.regState.replace(/[^A-Za-z0-9]/g, "").toUpperCase() : "MH31";
-  const locationTag = `NAGPUR ${regPlate}`;
+  const formattedTitle = `${car.year} ${car.brand} ${car.model}${car.variant ? " " + car.variant : ""}`;
+  const headline = `${car.year} ${car.brand} ${car.model}`;
+  const chips = [formatKm(car.kmDriven), car.fuel, car.transmission === "Automatic" ? "Auto" : car.transmission, car.regState].filter(Boolean) as string[];
+  const struck = car.oldPrice && car.oldPrice > car.price ? car.oldPrice : null;
+  const blockNav = (e: MouseEvent) => {
+    if (selectionMode || longPressTriggered.current) e.preventDefault();
+  };
 
   return (
     <>
@@ -203,29 +193,22 @@ export function CarCard({
         onPointerLeave={cancelLongPress}
         onPointerCancel={cancelLongPress}
         onClick={handleCardClick}
-        className={`group relative flex h-full flex-col overflow-hidden rounded-[18px] border bg-white transition-all duration-300 hover:-translate-y-1.5 ${
+        className={`group relative flex h-full flex-col overflow-hidden rounded-2xl bg-white transition-all duration-300 hover:-translate-y-1 ${
           selectionMode ? "cursor-pointer" : ""
         } ${
           selectedForPdf
-            ? "border-brand-500 ring-2 ring-brand-400/70 shadow-[0_14px_32px_-8px_rgba(249,138,12,0.22)]"
-            : "border-slate-200/90 shadow-[0_2px_12px_rgba(15,23,42,0.05)] hover:border-blue-300 hover:shadow-[0_16px_36px_-10px_rgba(26,86,219,0.18)]"
+            ? "ring-2 ring-brand-500 shadow-[0_14px_32px_-8px_rgba(249,138,12,0.25)]"
+            : "ring-1 ring-slate-200/80 shadow-[0_1px_3px_rgba(15,23,42,0.06),0_8px_24px_-12px_rgba(15,23,42,0.14)] hover:shadow-[0_18px_40px_-14px_rgba(15,23,42,0.28)]"
         }`}
       >
-        {/* ───────────── IMAGE & SLIDER AREA ───────────── */}
+        {/* ───────────── PHOTO ───────────── */}
         <div
-          className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100 select-none"
+          className="relative aspect-[16/10] w-full overflow-hidden bg-gradient-to-b from-slate-50 to-slate-200/70 select-none"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
         >
-          <Link
-            href={`/cars/${car.slug}`}
-            aria-label={`View full profile of ${formattedTitle}`}
-            className="block h-full w-full"
-            onClick={(e) => {
-              if (selectionMode || longPressTriggered.current) e.preventDefault();
-            }}
-          >
+          <Link href={`/cars/${car.slug}`} aria-label={`View ${formattedTitle}`} className="block h-full w-full" onClick={blockNav}>
             {currentImg ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -235,9 +218,7 @@ export function CarCard({
                 height={currentImg.height || 300}
                 loading={priority ? "eager" : "lazy"}
                 decoding="async"
-                className={`h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.05] ${
-                  sold ? "grayscale" : ""
-                }`}
+                className={`h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.04] ${sold ? "grayscale" : ""}`}
               />
             ) : (
               <div className="flex h-full items-center justify-center text-slate-300">
@@ -245,12 +226,6 @@ export function CarCard({
               </div>
             )}
           </Link>
-
-          {/* Gradient overlay for text contrast */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/50 via-black/15 to-transparent"
-          />
 
           {/* Select-for-PDF checkbox: 44px hit area around a 24px box */}
           <button
@@ -268,173 +243,116 @@ export function CarCard({
           >
             <span
               className={`flex h-6 w-6 items-center justify-center rounded-md border-2 shadow-sm transition-all duration-200 ${
-                selectedForPdf
-                  ? "scale-110 border-brand-500 bg-brand-500 text-white"
-                  : "border-white bg-black/35 text-transparent backdrop-blur-sm"
+                selectedForPdf ? "scale-110 border-brand-500 bg-brand-500 text-white" : "border-white bg-black/30 text-transparent backdrop-blur-sm"
               }`}
             >
               <CheckIcon size={14} />
             </span>
           </button>
 
-          {/* Top Left: Status / Prime badge */}
-          <div className="absolute left-11 top-2.5 flex items-center gap-1 z-10">
-            {sold ? (
-              <span className="rounded-md bg-slate-900/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm backdrop-blur-sm">
-                Sold
-              </span>
-            ) : booked ? (
-              <span className="rounded-md bg-amber-500/95 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm backdrop-blur-sm">
-                Booked
-              </span>
-            ) : (
-              <span className="flex items-center gap-1 rounded-md bg-white/95 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-700 shadow-sm backdrop-blur-sm border border-blue-100">
-                <ShieldIcon size={11} className="text-blue-600" /> Prime
-              </span>
-            )}
-          </div>
+          {(sold || booked) && (
+            <span
+              className={`absolute left-11 top-3 z-10 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm ${
+                sold ? "bg-slate-900/90" : "bg-amber-500"
+              }`}
+            >
+              {sold ? "Sold" : "Booked"}
+            </span>
+          )}
 
-          {/* Top Right: Wishlist / Heart button with spring bounce animation */}
           <motion.button
             type="button"
-            whileHover={{ scale: 1.15 }}
             whileTap={{ scale: 0.8 }}
-            animate={isFavorite ? { scale: [1, 1.35, 1] } : { scale: 1 }}
+            animate={isFavorite ? { scale: [1, 1.3, 1] } : { scale: 1 }}
             transition={{ duration: 0.3 }}
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={toggleFavorite}
-            aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
-            className="absolute right-2.5 top-2.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md transition-colors hover:bg-black/65"
+            aria-label={isFavorite ? "Remove from shortlist" : "Add to shortlist"}
+            aria-pressed={isFavorite}
+            className="absolute right-1 top-1 z-10 flex h-11 w-11 items-center justify-center"
           >
-            <HeartIcon size={14} filled={isFavorite} />
+            <span className={`flex h-8 w-8 items-center justify-center rounded-full bg-white/95 shadow-sm ${isFavorite ? "text-rose-500" : "text-slate-800"}`}>
+              <HeartIcon size={17} filled={isFavorite} />
+            </span>
           </motion.button>
 
-          {/* Desktop image navigation arrows (appear on hover when multiple images exist) */}
           {totalImages > 1 && (
-            <div className="pointer-events-none absolute inset-y-0 inset-x-1.5 hidden items-center justify-between opacity-0 transition-opacity duration-200 group-hover:opacity-100 md:flex z-10">
-              <button
-                type="button"
-                onClick={prevImage}
-                aria-label="Previous photo"
-                className="pointer-events-auto flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition hover:bg-black/80 hover:scale-110 active:scale-90"
-              >
-                <ArrowLeft size={12} />
+            <div className="pointer-events-none absolute inset-y-0 inset-x-1.5 z-10 hidden items-center justify-between opacity-0 transition-opacity duration-200 group-hover:opacity-100 md:flex">
+              <button type="button" onClick={prevImage} aria-label="Previous photo" className="pointer-events-auto flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow transition hover:scale-110">
+                <ArrowLeft size={13} />
               </button>
-              <button
-                type="button"
-                onClick={nextImage}
-                aria-label="Next photo"
-                className="pointer-events-auto flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition hover:bg-black/80 hover:scale-110 active:scale-90"
-              >
-                <ArrowRight size={12} />
+              <button type="button" onClick={nextImage} aria-label="Next photo" className="pointer-events-auto flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow transition hover:scale-110">
+                <ArrowRight size={13} />
               </button>
             </div>
           )}
 
-          {/* Bottom Left: Location & RTO Badge tag (NAGPUR MH49) */}
-          <div className="absolute bottom-2 left-2.5 z-10">
-            <span className="rounded-md bg-white/95 px-2 py-0.5 text-[9.5px] font-bold tracking-wider text-slate-800 shadow-sm backdrop-blur-sm">
-              {locationTag}
+          {totalImages > 1 && (
+            <span className="absolute bottom-2 right-2 z-10 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+              {activeImageIndex + 1}/{totalImages}
             </span>
-          </div>
-
-          {/* Bottom Right: Image pagination pill / slider indicator */}
-          {totalImages > 1 && (
-            <div className="absolute bottom-2 right-2.5 z-10 flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur-sm">
-              <span>
-                {activeImageIndex + 1}/{totalImages}
-              </span>
-              <div className="flex items-center gap-0.5 ml-0.5">
-                {Array.from({ length: Math.min(totalImages, 4) }).map((_, idx) => (
-                  <span
-                    key={idx}
-                    className={`h-0.5 rounded-full transition-all duration-300 ${
-                      idx === activeImageIndex % 4 ? "w-2.5 bg-white" : "w-1 bg-white/40"
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
           )}
+
+          {/* Assurance tab, tucked into the photo's bottom-left corner */}
+          <span className="absolute bottom-0 left-0 z-10 flex items-center gap-1.5 rounded-tr-2xl bg-white py-1.5 pl-3 pr-4 text-[12px] font-semibold text-slate-900">
+            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-brand-gradient text-[9px] font-black text-ink-900">R</span>
+            Cars By Rajat Assured
+          </span>
         </div>
 
-        {/* ───────────── CARD CONTENT / DETAILS (COMPACT) ───────────── */}
-        <div className="flex flex-1 flex-col p-3 sm:p-3.5">
-          {/* Title */}
-          <h3 className="font-display text-[14px] sm:text-[15px] font-bold leading-snug text-slate-900 group-hover:text-blue-700 transition">
-            <Link
-              href={`/cars/${car.slug}`}
-              title={formattedTitle}
-              className="line-clamp-1 focus-visible:outline-none focus-visible:underline"
-              onClick={(e) => {
-                if (selectionMode || longPressTriggered.current) e.preventDefault();
-              }}
-            >
-              {formattedTitle}
+        {/* ───────────── DETAILS ───────────── */}
+        <div className="flex flex-1 flex-col px-3.5 pb-3 pt-2">
+          <h3 className="truncate text-[15.5px] font-semibold leading-snug text-slate-900">
+            <Link href={`/cars/${car.slug}`} title={formattedTitle} onClick={blockNav} className="focus-visible:underline focus-visible:outline-none">
+              {headline}
+              {car.variant && <span className="ml-1.5 text-[13px] font-normal uppercase text-slate-500">{car.variant}</span>}
             </Link>
           </h3>
 
-          {/* Specs Subtitle: Diesel • Manual • 116.3K km • 1st owner */}
-          <p className="mt-0.5 text-[11px] sm:text-[11.5px] font-medium text-slate-500 truncate">
-            {car.fuel} · {car.transmission} · {formatKm(car.kmDriven)} · {ownerLabel(car.owners)}
-          </p>
+          <ul className="mt-2 flex h-[26px] flex-wrap gap-1.5 overflow-hidden" aria-label="Key specs">
+            {chips.map((c) => (
+              <li key={c} className="rounded-md bg-slate-100 px-2 py-[3px] text-[12px] font-medium text-slate-600">
+                {c}
+              </li>
+            ))}
+          </ul>
 
-          {/* Condition & Inspection Badges: Ext 4.5  Eng 4.5 🔊 Inspected */}
-          <div className="mt-2 flex items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-700 border border-emerald-100/80">
-              <span>Ext 4.5</span>
-              <span>Eng 4.5</span>
-              <SpeakerIcon size={11} className="text-emerald-600" />
-            </span>
-            <span className="text-[10px] font-semibold text-slate-400">
-              Inspected
-            </span>
-          </div>
-
-          {/* Price & Timer Row */}
-          <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
-            {/* Live countdown timer with pulsing red indicator dot */}
-            <div className="flex items-center gap-1.5 text-slate-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-500 pulse-dot shrink-0" />
-              <ClockIcon size={12} className="text-slate-500" />
-              <Countdown seed={car.price} />
-            </div>
-
-            {/* Price */}
-            <div className="text-right">
-              <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-500 leading-tight">
-                Starting Quote
-              </span>
-              <span className="font-display text-[14px] sm:text-[15px] font-extrabold tracking-tight text-slate-900 leading-tight">
-                {formatPrice(car.price)}
-              </span>
-              {!sold && (
-                <span className="block text-[10px] font-semibold text-slate-500 leading-tight">
-                  EMI {formatPrice(emi(car.price))}/mo*
+          <div className="mt-auto pt-3">
+            <div className="flex flex-wrap items-end justify-between gap-x-2 gap-y-1">
+              {!sold ? (
+                <span className="whitespace-nowrap border-b border-dashed border-slate-500 text-[13px] font-semibold leading-tight text-slate-900">
+                  EMI ₹{emi(car.price).toLocaleString("en-IN")}/m*
                 </span>
+              ) : (
+                <span className="text-[13px] font-semibold text-slate-500">Sold</span>
               )}
+              <span className="ml-auto whitespace-nowrap text-right leading-tight">
+                {struck && <span className="mr-1.5 text-[13px] text-slate-400 line-through">{priceShort(struck)}</span>}
+                <span className="font-display text-[17px] font-bold tracking-tight text-slate-900">{priceLakh(car.price)}</span>
+              </span>
             </div>
+            <p className="mt-1 text-right text-[12px] text-slate-500">Includes RC transfer &amp; more</p>
           </div>
+        </div>
 
-          {/* ───────────── ACTION BUTTONS WITH TACTILE SPRING ANIMATION ───────────── */}
-          <div className="mt-2.5 grid grid-cols-2 gap-1.5 pt-0.5">
-            <motion.button
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-3.5 py-2 text-[12.5px] text-slate-600">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <PinIcon size={14} className="shrink-0 text-slate-500" />
+            <span className="truncate">Cars By Rajat, Nagpur</span>
+          </span>
+          {!sold && (
+            <button
               type="button"
-              whileTap={{ scale: 0.95 }}
-              onClick={() => setModalMode("quote")}
-              className="flex items-center justify-center rounded-lg bg-indigo-50/90 px-2 py-1.5 sm:py-2 text-[11.5px] font-bold text-indigo-700 border border-indigo-100 hover:bg-indigo-100 hover:border-indigo-200 transition-colors shadow-2xs"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setModalMode("quote");
+              }}
+              className="-my-2 -mr-2 min-h-11 shrink-0 px-2 text-[12.5px] font-bold text-brand-600 hover:text-brand-700"
             >
-              Quote price
-            </motion.button>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              onClick={() => setModalMode("buy")}
-              className="btn-shimmer flex items-center justify-center rounded-lg bg-blue-600 px-2 py-1.5 sm:py-2 text-[11.5px] font-bold text-white shadow-xs hover:bg-blue-700 transition-colors"
-            >
-              Buy
-            </motion.button>
-          </div>
-
+              Get best price
+            </button>
+          )}
         </div>
       </article>
 
@@ -460,21 +378,5 @@ export function CarCard({
         />
       )}
     </>
-  );
-}
-
-const fmt = (n: number) => String(n).padStart(2, "0");
-
-/** Own component so only this text re-renders every second, not the whole card. */
-function Countdown({ seed }: { seed: number }) {
-  const [seconds, setSeconds] = useState(() => 17 * 3600 + 12 * 60 + 4 + Math.abs(seed % 3600));
-  useEffect(() => {
-    const t = setInterval(() => setSeconds((v) => (v > 0 ? v - 1 : 12 * 3600)), 1000);
-    return () => clearInterval(t);
-  }, []);
-  return (
-    <span className="font-mono text-[11px] font-semibold tracking-tight text-slate-800" suppressHydrationWarning>
-      {fmt(Math.floor(seconds / 3600))}:{fmt(Math.floor((seconds % 3600) / 60))}:{fmt(seconds % 60)}
-    </span>
   );
 }

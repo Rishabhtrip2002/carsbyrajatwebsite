@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma, tuneDb } from "./db";
 import { HOME_BUDGETS, PAGE_SIZE } from "./constants";
 import { carTitle } from "./format";
+import { readRotation, recommendedOrder, withRotation } from "./placement";
 
 export const PUBLIC_STATUSES = ["AVAILABLE", "BOOKED"];
 /** Cars a buyer can still get: what every "N Cars" count means. */
@@ -81,100 +82,89 @@ function buildOrder(sort?: string): Prisma.CarOrderByWithRelationInput[] {
   }
 }
 
+const cardImages = { images: { orderBy: { position: "asc" as const }, take: 6 } };
+
 export const searchCars = unstable_cache(
   async (f: CarFilters) => {
     await tuneDb();
     const where = buildWhere(f);
     const page = f.page || 1;
-    const [total, cars] = await Promise.all([
-      prisma.car.count({ where }),
-      prisma.car.findMany({
+    const total = await prisma.car.count({ where });
+    let cars;
+    if (!f.sort) {
+      // Recommended order (pins + weekly rotation) is computed over every match, then paged.
+      const [rows, rot] = await Promise.all([
+        prisma.car.findMany({ where, select: { id: true, status: true, createdAt: true, pinRank: true } }),
+        readRotation(),
+      ]);
+      const ids = recommendedOrder(rows, rot)
+        .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+        .map((r) => r.id);
+      const found = await prisma.car.findMany({ where: { ...LIVE, id: { in: ids } }, include: cardImages });
+      cars = ids.map((id) => found.find((c) => c.id === id)).filter((c) => !!c);
+    } else {
+      cars = await prisma.car.findMany({
         where,
         orderBy: buildOrder(f.sort),
         skip: (page - 1) * PAGE_SIZE,
         take: PAGE_SIZE,
-        include: { images: { orderBy: { position: "asc" }, take: 6 } },
-      }),
-    ]);
+        include: cardImages,
+      });
+    }
     return { total, available: total, cars, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
   },
   ["search-cars"],
   { tags: ["cars"], revalidate: 600 }
 );
 
+/** Featured slider order set on Admin → Placement; unranked featured cars follow, newest first. */
+const featuredOrder: Prisma.CarOrderByWithRelationInput[] = [
+  { featuredRank: { sort: "asc", nulls: "last" } },
+  { createdAt: "desc" },
+];
+
 export const getFeaturedCars = unstable_cache(
   async (limit = 10) => {
     await tuneDb();
-    const featured = await prisma.car.findMany({
-      where: { status: { in: ["AVAILABLE", "BOOKED"] } },
-      orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
+    return prisma.car.findMany({
+      where: { ...LIVE, featured: true },
+      orderBy: featuredOrder,
       take: limit,
-      include: { images: { orderBy: { position: "asc" }, take: 6 } },
+      include: cardImages,
     });
-    return featured;
   },
   ["featured-cars"],
   { tags: ["cars"], revalidate: 600 }
 );
 
+const SLIDER_SIZE = 8;
+
 export const getHomepageSections = unstable_cache(
   async () => {
     await tuneDb();
-    const [featured, suvs, budget, sedans] = await Promise.all([
-      prisma.car.findMany({
-        where: { status: { in: ["AVAILABLE", "BOOKED"] } },
-        orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
-        take: 8,
-        include: { images: { orderBy: { position: "asc" }, take: 6 } },
-      }),
-      prisma.car.findMany({
-        where: {
-          status: { in: ["AVAILABLE", "BOOKED"] },
-          bodyType: { in: ["SUV", "MUV"] },
-        },
-        orderBy: [{ createdAt: "desc" }],
-        take: 8,
-        include: { images: { orderBy: { position: "asc" }, take: 6 } },
-      }),
-      prisma.car.findMany({
-        where: {
-          status: { in: ["AVAILABLE", "BOOKED"] },
-          price: { lte: 1000000 },
-        },
-        orderBy: [{ price: "asc" }],
-        take: 8,
-        include: { images: { orderBy: { position: "asc" }, take: 6 } },
-      }),
-      prisma.car.findMany({
-        where: {
-          status: { in: ["AVAILABLE", "BOOKED"] },
-          bodyType: { in: ["Sedan", "Luxury"] },
-        },
-        orderBy: [{ createdAt: "desc" }],
-        take: 8,
-        include: { images: { orderBy: { position: "asc" }, take: 6 } },
-      }),
+    const pool = (where: Prisma.CarWhereInput, orderBy: Prisma.CarOrderByWithRelationInput[]) =>
+      prisma.car.findMany({ where: { ...LIVE, ...where }, orderBy, take: 200, include: cardImages });
+    const [rot, featured, others, suvs, budget, sedans] = await Promise.all([
+      readRotation(),
+      prisma.car.findMany({ where: { ...LIVE, featured: true }, orderBy: featuredOrder, take: 24, include: cardImages }),
+      pool({ featured: false }, [{ createdAt: "desc" }]),
+      pool({ bodyType: { in: ["SUV", "MUV"] } }, [{ createdAt: "desc" }]),
+      pool({ price: { lte: 1000000 } }, [{ price: "asc" }]),
+      pool({ bodyType: { in: ["Sedan", "Luxury"] } }, [{ createdAt: "desc" }]),
     ]);
-    const week = Math.floor(Date.now() / (7 * 24 * 60 * 60 * 1000));
-    const shuffle = <T>(arr: T[], seed: number): T[] => {
-      const a = [...arr];
-      let s = seed;
-      for (let i = a.length - 1; i > 0; i--) {
-        s = (s * 1103515245 + 12345) & 0x7fffffff;
-        const j = s % (i + 1);
-        [a[i], a[j]] = [a[j], a[i]];
-      }
-      return a;
-    };
+    // Featured keeps the admin's order exactly; short lists are topped up with rotated stock.
+    const featuredList =
+      featured.length >= SLIDER_SIZE ? featured : [...featured, ...withRotation(others, rot).slice(0, SLIDER_SIZE - featured.length)];
+    const top = <T extends { id: string; status: string; createdAt: Date }>(cars: T[]) => withRotation(cars, rot).slice(0, SLIDER_SIZE);
     return {
-      featured: shuffle(featured, week),
-      suvs: shuffle(suvs, week + 1),
-      budget: shuffle(budget, week + 2),
-      sedans: shuffle(sedans, week + 3),
+      featured: featuredList,
+      suvs: top(suvs),
+      budget: top(budget),
+      sedans: top(sedans),
     };
   },
   ["homepage-sections"],
-  { tags: ["cars"], revalidate: 600 }
+  { tags: ["cars", "settings"], revalidate: 600 }
 );
 
 const firstImage = { images: { orderBy: { position: "asc" as const }, take: 1, select: { file: true, width: true, height: true } } };
@@ -332,7 +322,7 @@ export const getBrands = unstable_cache(
 export const getEnquiryOptions = unstable_cache(
   async () => {
     const cars = await prisma.car.findMany({
-      where: { status: { in: ["AVAILABLE", "BOOKED"] } },
+      where: LIVE,
       orderBy: [{ brand: "asc" }, { model: "asc" }],
       select: { id: true, year: true, brand: true, model: true, variant: true, price: true },
       take: 500,

@@ -150,3 +150,9 @@ export const ShareIcon = ({ size, ...p }: P) => (
     <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
   </svg>
 );
+export const MegaphoneIcon = ({ size, ...p }: P) => (
+  <svg {...base(size, p)}><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z" /><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12" /></svg>
+);
+export const LayersIcon = ({ size, ...p }: P) => (
+  <svg {...base(size, p)}><path d="m12 3 9 5-9 5-9-5 9-5z" /><path d="m3 13 9 5 9-5" /></svg>
+);
