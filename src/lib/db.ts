@@ -6,7 +6,7 @@ import path from "node:path";
 // Vercel has a read-only disk: run the demo snapshot from a writable /tmp copy (resets on cold start).
 function demoDbUrl() {
   if (!process.env.VERCEL) return undefined;
-  const dst = path.join(os.tmpdir(), `carsbyrajat-demo-${process.env.VERCEL_GIT_COMMIT_SHA || "indian-cars-v2"}.db`);
+  const dst = path.join(os.tmpdir(), `carsbyrajat-demo-${process.env.VERCEL_GIT_COMMIT_SHA || "empty-inventory-v1"}.db`);
   if (!fs.existsSync(dst)) fs.copyFileSync(path.join(process.cwd(), "demo", "carsbyrajat.db"), dst);
   return `file:${dst.replace(/\\/g, "/")}`;
 }
