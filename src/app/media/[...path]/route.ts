@@ -4,7 +4,7 @@ import { UPLOAD_DIR, cloudinaryUrl } from "@/lib/images";
 
 export const runtime = "nodejs";
 
-/** Serve local files when present (demo-media / legacy uploads);
+/** Serve local files when present;
  *  otherwise 302-redirect to Cloudinary or Backblaze B2 when configured. */
 export async function GET(_req: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path: parts } = await params;
@@ -14,8 +14,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ path: s
   }
 
   try {
-    const dir = name.startsWith("sample-") ? path.join(process.cwd(), "public", "demo-media") : UPLOAD_DIR;
-    const buf = await fs.readFile(path.join(dir, name));
+    const buf = await fs.readFile(path.join(UPLOAD_DIR, name));
     return new Response(new Uint8Array(buf), {
       headers: {
         "Content-Type": "image/webp",

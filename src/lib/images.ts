@@ -161,7 +161,7 @@ export async function processUpload(file: File) {
 }
 
 export async function deleteImageFiles(base: string) {
-  if (base.startsWith("sample-") || !/^[a-z0-9-]+$/.test(base)) return;
+  if (!/^[a-z0-9-]+$/.test(base)) return;
   const cloudCfg = getCloudinaryConfig();
   if (cloudCfg) {
     await Promise.all(
