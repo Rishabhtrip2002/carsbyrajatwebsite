@@ -12,9 +12,23 @@ export const SIZES = [480, 1200] as const;
 type CloudinaryConfig = { cloudName: string; apiKey: string; apiSecret: string };
 
 function getCloudinaryConfig(): CloudinaryConfig | null {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
-  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
-  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+  let cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  let apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+  let apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+
+  // Cloudinary integrations commonly expose one CLOUDINARY_URL secret.
+  // Accept it alongside the three explicit variables used by this project.
+  const cloudinaryUrl = process.env.CLOUDINARY_URL?.trim();
+  if ((!cloudName || !apiKey || !apiSecret) && cloudinaryUrl) {
+    try {
+      const parsed = new URL(cloudinaryUrl);
+      if (parsed.protocol === "cloudinary:") {
+        cloudName = decodeURIComponent(parsed.hostname);
+        apiKey = decodeURIComponent(parsed.username);
+        apiSecret = decodeURIComponent(parsed.password);
+      }
+    } catch {}
+  }
   if (!cloudName || !apiKey || !apiSecret) return null;
   return { cloudName, apiKey, apiSecret };
 }
@@ -152,6 +166,10 @@ export async function processUpload(file: File) {
         CacheControl: "public, max-age=31536000, immutable",
       }));
     });
+  }
+
+  if (process.env.VERCEL) {
+    throw new Error("Image storage is not configured on Vercel. Add CLOUDINARY_URL or CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in the project environment variables, then redeploy.");
   }
 
   await fs.mkdir(UPLOAD_DIR, { recursive: true });
