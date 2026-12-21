@@ -117,6 +117,38 @@ export const searchCars = unstable_cache(
   { tags: ["cars"], revalidate: 600 }
 );
 
+/** Every live car in one budget bracket ("min-max", max 0 = no upper bound), newest first — for the budget slider view. */
+export const getCarsInBudget = unstable_cache(
+  async (budget: string) => {
+    await tuneDb();
+    if (!/^\d+-\d+$/.test(budget)) return [];
+    const [min, max] = budget.split("-").map(Number);
+    return prisma.car.findMany({
+      where: { ...LIVE, price: max > 0 ? { gte: min, lt: max } : { gte: min } },
+      orderBy: [{ status: "asc" }, { featured: "desc" }, { createdAt: "desc" }],
+      take: 60,
+      include: cardImages,
+    });
+  },
+  ["cars-in-budget"],
+  { tags: ["cars"], revalidate: 600 }
+);
+
+/** A pool of live cars to draw a random selection from (shuffle at render time). */
+export const getRandomCarPool = unstable_cache(
+  async () => {
+    await tuneDb();
+    return prisma.car.findMany({
+      where: LIVE,
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+      take: 200,
+      include: cardImages,
+    });
+  },
+  ["random-car-pool"],
+  { tags: ["cars"], revalidate: 600 }
+);
+
 /** Featured slider order set on Admin → Placement; unranked featured cars follow, newest first. */
 const featuredOrder: Prisma.CarOrderByWithRelationInput[] = [
   { featuredRank: { sort: "asc", nulls: "last" } },

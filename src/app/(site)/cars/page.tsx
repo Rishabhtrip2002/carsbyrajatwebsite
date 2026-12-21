@@ -1,12 +1,14 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { getBrands, getMakeModels, parseFilters, searchCars } from "@/lib/cars";
+import { getBrands, getCarsInBudget, getMakeModels, getRandomCarPool, parseFilters, searchCars } from "@/lib/cars";
 import { getSettings, waHref } from "@/lib/site";
 import { adClickHref, getAds } from "@/lib/ads";
 import { imageUrl } from "@/lib/format";
+import { HOME_BUDGETS, BUDGETS } from "@/lib/constants";
 import { AdCard } from "@/components/site/Ads";
 import { CarCard } from "@/components/site/CarCard";
+import { CarSectionSlider } from "@/components/site/CarSectionSlider";
 import { CatalogueToolbar } from "@/components/site/CatalogueToolbar";
 import { Filters } from "@/components/site/Filters";
 import { WhatsAppIcon, CarIcon } from "@/components/icons";
@@ -26,9 +28,27 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
   };
 }
 
+/** Budget bracket labels for the slider view header + switch chips. */
+const BUDGET_LABELS = new Map<string, string>(
+  [...BUDGETS, ...HOME_BUDGETS].map((b) => [b.value, b.label])
+);
+
 export default async function CarsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const f = parseFilters(sp);
+
+  // "Shop by budget" entry: a bare ?budget=… with no other filters shows a slider view
+  // (mobile + desktop) plus a random-cars rail, instead of the paginated grid.
+  const gridRequested = (Array.isArray(sp.view) ? sp.view[0] : sp.view) === "grid";
+  const isBudgetView =
+    !gridRequested &&
+    !!f.budget &&
+    !f.brand && !f.model && !f.body && !f.fuel && !f.transmission && !f.q && !f.sort;
+
+  if (isBudgetView) {
+    return <BudgetView budget={f.budget!} />;
+  }
+
   const page = f.page || 1;
   const [{ cars, available, pages }, brands, makeModels, s, ads] = await Promise.all([
     searchCars(f),
@@ -129,6 +149,108 @@ export default async function CarsPage({ searchParams }: { searchParams: SP }) {
           )}
           <p className="mt-10 text-xs text-ink-400">*EMI is indicative (9.5% p.a., 60 months, 80% funding). Final terms depend on the lender.</p>
         </div>
+      </div>
+    </>
+  );
+}
+
+/* ───────────────────────── BUDGET SLIDER VIEW ─────────────────────────
+   Shown when a budget bracket is tapped on the home "What's your budget?" cards.
+   Cars in the bracket are presented as a horizontal slider (mobile + desktop)
+   and a shuffled "random cars" rail follows further down the page. */
+async function BudgetView({ budget }: { budget: string }) {
+  const [bracketCars, pool, s] = await Promise.all([
+    getCarsInBudget(budget),
+    getRandomCarPool(),
+    getSettings(),
+  ]);
+
+  const label = BUDGET_LABELS.get(budget) ?? "your budget";
+  const bracketIds = new Set(bracketCars.map((c) => c.id));
+
+  // Fresh shuffle each request — the /cars route is dynamic, so this re-randomises per visit.
+  const random = pool.filter((c) => !bracketIds.has(c.id));
+  for (let i = random.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [random[i], random[j]] = [random[j], random[i]];
+  }
+  const randomCars = random.slice(0, 12);
+
+  return (
+    <>
+      <section className="border-b border-ink-100 bg-gradient-to-b from-ink-50 to-white">
+        <div className="container-x py-4 sm:py-8">
+          <nav aria-label="Breadcrumb" className="text-sm text-ink-500">
+            <Link href="/" className="hover:text-ink-900">Home</Link> <span aria-hidden>/</span>{" "}
+            <Link href="/cars" className="hover:text-ink-900">Buy Cars</Link> <span aria-hidden>/</span>{" "}
+            <span className="text-ink-900">{label}</span>
+          </nav>
+          <h1 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-ink-900 sm:text-4xl">
+            Cars <span className="text-brand-gradient">{label}</span>
+          </h1>
+
+          {/* Budget switch chips */}
+          <div className="mt-4 flex items-center gap-2.5 overflow-x-auto scrollbar-none pb-1 text-xs font-semibold sm:text-sm">
+            {HOME_BUDGETS.map((b) => {
+              const active = b.value === budget;
+              return (
+                <Link
+                  key={b.value}
+                  href={`/cars?budget=${b.value}`}
+                  aria-current={active ? "true" : undefined}
+                  className={`shrink-0 rounded-full border px-4 py-2 transition-all duration-200 active:scale-95 ${
+                    active
+                      ? "border-ink-900 bg-ink-900 text-white shadow-sm"
+                      : "border-ink-200 bg-white text-ink-700 hover:-translate-y-0.5 hover:border-brand-400 hover:text-brand-700 hover:shadow-xs"
+                  }`}
+                >
+                  {b.label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      <div className="container-x space-y-14 pb-28 pt-8 sm:space-y-20 sm:pb-16 sm:pt-12">
+        {bracketCars.length > 0 ? (
+          <CarSectionSlider
+            eyebrow="Shop by budget"
+            title={`Cars ${label}`}
+            subtitle={`${bracketCars.length} ${bracketCars.length === 1 ? "car" : "cars"} available in this range — swipe to explore.`}
+            cars={bracketCars}
+            viewAllHref={`/cars?budget=${budget}&view=grid`}
+            viewAllText="See all in grid"
+            whatsapp={s.whatsapp}
+            priorityFirst
+          />
+        ) : (
+          <div className="rounded-2xl border border-dashed border-ink-200 p-10 text-center">
+            <CarIcon size={44} className="mx-auto text-ink-300" />
+            <h2 className="mt-4 font-display text-xl font-bold text-ink-900">No cars in {label} right now</h2>
+            <p className="mt-2 text-ink-500">Tell us what you&apos;re looking for and we&apos;ll source it for you.</p>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Link href="/cars" className="btn-outline">Browse all cars</Link>
+              <a href={waHref(s.whatsapp, `Hi, I'm looking for a car ${label}. Can you help?`)} target="_blank" rel="noopener noreferrer" className="btn-wa">
+                <WhatsAppIcon size={18} /> Request a car
+              </a>
+            </div>
+          </div>
+        )}
+
+        {randomCars.length > 0 && (
+          <CarSectionSlider
+            eyebrow="You might also like"
+            title="More cars from our stock"
+            subtitle="A fresh mix from across every budget — picked at random for you."
+            cars={randomCars}
+            viewAllHref="/cars"
+            viewAllText="View all cars"
+            whatsapp={s.whatsapp}
+          />
+        )}
+
+        <p className="text-xs text-ink-400">*EMI is indicative (9.5% p.a., 60 months, 80% funding). Final terms depend on the lender.</p>
       </div>
     </>
   );
