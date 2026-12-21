@@ -136,8 +136,8 @@ export default async function CarPage({ params }: { params: Params }) {
               images={car.images}
               title={title}
               overlay={
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink-950/80 via-ink-950/30 to-transparent px-2.5 pb-2.5 pt-10 sm:px-3 sm:pb-3 sm:pt-12">
-                  <dl className="pointer-events-auto flex gap-1 overflow-x-auto [scrollbar-width:none] sm:flex-wrap [&::-webkit-scrollbar]:hidden">
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden bg-gradient-to-t from-ink-950/80 via-ink-950/30 to-transparent px-3 pb-3 pt-12 sm:block">
+                  <dl className="pointer-events-auto flex flex-wrap gap-1">
                     {specs.map((x) => (
                       <div key={x.k} className="shrink-0 rounded-lg bg-white/15 px-2 py-1 ring-1 ring-inset ring-white/20 backdrop-blur-md">
                         <dt className="flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wider text-white/65">
@@ -150,6 +150,17 @@ export default async function CarPage({ params }: { params: Params }) {
                 </div>
               }
             />
+            {/* Phones: specs sit below the photo so they never cover the car */}
+            <dl className="mt-3 grid grid-cols-3 gap-1.5 sm:hidden">
+              {specs.map((x) => (
+                <div key={x.k} className="min-w-0 rounded-lg bg-ink-50 px-2 py-1.5 ring-1 ring-inset ring-ink-100">
+                  <dt className="flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wider text-ink-500">
+                    <x.icon size={10} className="shrink-0 text-brand-600" /> {x.k}
+                  </dt>
+                  <dd className="truncate text-xs font-semibold text-ink-900">{x.v}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
 
           <aside className="lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
@@ -178,8 +189,8 @@ export default async function CarPage({ params }: { params: Params }) {
               </div>
 
               <div className="mt-4 grid grid-cols-[1fr_1fr_auto] gap-2">
-                <a href={telHref(s.phone)} className="btn-dark !py-2.5"><PhoneIcon size={17} /> Call</a>
-                <a href={waHref(s.whatsapp, waText)} target="_blank" rel="noopener noreferrer" className="btn-wa !py-2.5"><WhatsAppIcon size={17} /> WhatsApp</a>
+                <a href={telHref(s.phone)} className="btn-dark min-w-0 !gap-1.5 !px-2.5 !py-2.5 max-[359px]:text-sm"><PhoneIcon size={17} className="shrink-0" /> Call</a>
+                <a href={waHref(s.whatsapp, waText)} target="_blank" rel="noopener noreferrer" className="btn-wa min-w-0 !gap-1.5 !px-2.5 !py-2.5 max-[359px]:text-sm"><WhatsAppIcon size={17} className="shrink-0" /> WhatsApp</a>
                 <ShareCarPdfButton car={pdfCar} dealer={pdfDealer} variant="icon" />
               </div>
 

@@ -193,7 +193,7 @@ export function CarCard({
         onPointerLeave={cancelLongPress}
         onPointerCancel={cancelLongPress}
         onClick={handleCardClick}
-        className={`group relative flex h-full flex-col overflow-hidden rounded-2xl bg-white transition-all duration-300 hover:-translate-y-1 ${
+        className={`@container group relative flex h-full flex-col overflow-hidden rounded-2xl bg-white transition-all duration-300 hover:-translate-y-1 ${
           selectionMode ? "cursor-pointer" : ""
         } ${
           selectedForPdf
@@ -203,7 +203,7 @@ export function CarCard({
       >
         {/* ───────────── PHOTO ───────────── */}
         <div
-          className="relative aspect-[16/10] w-full overflow-hidden bg-gradient-to-b from-slate-50 to-slate-200/70 select-none"
+          className="relative aspect-[4/3] w-full overflow-hidden @min-[15rem]:aspect-[16/10] bg-gradient-to-b from-slate-50 to-slate-200/70 select-none"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
@@ -242,7 +242,7 @@ export function CarCard({
             className="absolute left-0 top-0 z-20 flex h-11 w-11 items-center justify-center"
           >
             <span
-              className={`flex h-6 w-6 items-center justify-center rounded-md border-2 shadow-sm transition-all duration-200 ${
+              className={`flex h-5 w-5 items-center justify-center rounded-md border-2 shadow-sm @min-[15rem]:h-6 @min-[15rem]:w-6 transition-all duration-200 ${
                 selectedForPdf ? "scale-110 border-brand-500 bg-brand-500 text-white" : "border-white bg-black/30 text-transparent backdrop-blur-sm"
               }`}
             >
@@ -271,72 +271,77 @@ export function CarCard({
             aria-pressed={isFavorite}
             className="absolute right-1 top-1 z-10 flex h-11 w-11 items-center justify-center"
           >
-            <span className={`flex h-8 w-8 items-center justify-center rounded-full bg-white/95 shadow-sm ${isFavorite ? "text-rose-500" : "text-slate-800"}`}>
+            <span className={`flex h-7 w-7 items-center justify-center rounded-full bg-white/95 shadow-sm @min-[15rem]:h-8 @min-[15rem]:w-8 ${isFavorite ? "text-rose-500" : "text-slate-800"}`}>
               <HeartIcon size={17} filled={isFavorite} />
             </span>
           </motion.button>
 
           {totalImages > 1 && (
-            <div className="pointer-events-none absolute inset-y-0 inset-x-1.5 z-10 hidden items-center justify-between opacity-0 transition-opacity duration-200 group-hover:opacity-100 md:flex">
-              <button type="button" onClick={prevImage} aria-label="Previous photo" className="pointer-events-auto flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow transition hover:scale-110">
+            <div className="pointer-events-none absolute inset-y-0 inset-x-1 z-10 flex items-center justify-between opacity-100 transition-opacity duration-200 @min-[15rem]:inset-x-1.5 md:opacity-0 md:group-hover:opacity-100">
+              <button type="button" onClick={prevImage} onPointerDown={(e) => e.stopPropagation()} aria-label="Previous photo" className="pointer-events-auto flex h-6 w-6 items-center justify-center rounded-full bg-white/85 text-slate-800 shadow transition hover:scale-110 active:scale-95 @min-[15rem]:h-7 @min-[15rem]:w-7">
                 <ArrowLeft size={13} />
               </button>
-              <button type="button" onClick={nextImage} aria-label="Next photo" className="pointer-events-auto flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow transition hover:scale-110">
+              <button type="button" onClick={nextImage} onPointerDown={(e) => e.stopPropagation()} aria-label="Next photo" className="pointer-events-auto flex h-6 w-6 items-center justify-center rounded-full bg-white/85 text-slate-800 shadow transition hover:scale-110 active:scale-95 @min-[15rem]:h-7 @min-[15rem]:w-7">
                 <ArrowRight size={13} />
               </button>
             </div>
           )}
 
           {totalImages > 1 && (
-            <span className="absolute bottom-2 right-2 z-10 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+            <span className="absolute bottom-1.5 right-1.5 z-10 rounded-full bg-black/55 px-1.5 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-sm @min-[15rem]:bottom-2 @min-[15rem]:right-2 @min-[15rem]:px-2 @min-[15rem]:text-[10px]">
               {activeImageIndex + 1}/{totalImages}
             </span>
           )}
 
-          {/* Assurance tab, tucked into the photo's bottom-left corner */}
-          <span className="absolute bottom-0 left-0 z-10 flex items-center gap-1.5 rounded-tr-2xl bg-white py-1.5 pl-3 pr-4 text-[12px] font-semibold text-slate-900">
+          {/* Assurance tab, tucked into the photo's bottom-left corner (just the badge on narrow cards) */}
+          <span
+            title="Cars By Rajat Assured"
+            className="absolute bottom-0 left-0 z-10 flex items-center gap-1 rounded-tr-xl bg-white py-1 pl-1.5 pr-2 text-[10.5px] font-semibold text-slate-900 @min-[15rem]:gap-1.5 @min-[15rem]:rounded-tr-2xl @min-[15rem]:py-1.5 @min-[15rem]:pl-3 @min-[15rem]:pr-4 @min-[15rem]:text-[12px]"
+          >
             <span className="flex h-4 w-4 items-center justify-center rounded-full bg-brand-gradient text-[9px] font-black text-ink-900">R</span>
-            Cars By Rajat Assured
+            <span className="hidden @min-[15rem]:inline">Cars By Rajat Assured</span>
+            <span className="@min-[15rem]:hidden">Assured</span>
           </span>
         </div>
 
         {/* ───────────── DETAILS ───────────── */}
-        <div className="flex flex-1 flex-col px-3.5 pb-3 pt-2">
-          <h3 className="truncate text-[15.5px] font-semibold leading-snug text-slate-900">
+        <div className="flex flex-1 flex-col px-2.5 pb-2.5 pt-2 @min-[15rem]:px-3.5 @min-[15rem]:pb-3">
+          <h3 className="truncate text-[13.5px] font-semibold leading-snug text-slate-900 @min-[15rem]:text-[15.5px]">
             <Link href={`/cars/${car.slug}`} title={formattedTitle} onClick={blockNav} className="focus-visible:underline focus-visible:outline-none">
               {headline}
-              {car.variant && <span className="ml-1.5 text-[13px] font-normal uppercase text-slate-500">{car.variant}</span>}
+              {car.variant && <span className="ml-1.5 hidden text-[13px] font-normal uppercase text-slate-500 @min-[15rem]:inline">{car.variant}</span>}
             </Link>
           </h3>
+          {car.variant && <p className="truncate text-[11px] uppercase text-slate-500 @min-[15rem]:hidden">{car.variant}</p>}
 
-          <ul className="mt-2 flex h-[26px] flex-wrap gap-1.5 overflow-hidden" aria-label="Key specs">
+          <ul className="mt-1.5 flex h-[21px] flex-wrap gap-1 overflow-hidden @min-[15rem]:mt-2 @min-[15rem]:h-[26px] @min-[15rem]:gap-1.5" aria-label="Key specs">
             {chips.map((c) => (
-              <li key={c} className="rounded-md bg-slate-100 px-2 py-[3px] text-[12px] font-medium text-slate-600">
+              <li key={c} className="rounded-md bg-slate-100 px-1.5 py-[2px] text-[10.5px] font-medium text-slate-600 @min-[15rem]:px-2 @min-[15rem]:py-[3px] @min-[15rem]:text-[12px]">
                 {c}
               </li>
             ))}
           </ul>
 
-          <div className="mt-auto pt-3">
-            <div className="flex flex-wrap items-end justify-between gap-x-2 gap-y-1">
+          <div className="mt-auto pt-2.5 @min-[15rem]:pt-3">
+            <div className="flex flex-col-reverse items-start gap-y-1 @min-[15rem]:flex-row @min-[15rem]:flex-wrap @min-[15rem]:items-end @min-[15rem]:justify-between @min-[15rem]:gap-x-2">
               {!sold ? (
-                <span className="whitespace-nowrap border-b border-dashed border-slate-500 text-[13px] font-semibold leading-tight text-slate-900">
+                <span className="whitespace-nowrap border-b border-dashed border-slate-500 text-[11.5px] font-semibold leading-tight text-slate-900 @min-[15rem]:text-[13px]">
                   EMI ₹{emi(car.price).toLocaleString("en-IN")}/m*
                 </span>
               ) : (
                 <span className="text-[13px] font-semibold text-slate-500">Sold</span>
               )}
-              <span className="ml-auto whitespace-nowrap text-right leading-tight">
-                {struck && <span className="mr-1.5 text-[13px] text-slate-400 line-through">{priceShort(struck)}</span>}
-                <span className="font-display text-[17px] font-bold tracking-tight text-slate-900">{priceLakh(car.price)}</span>
+              <span className="whitespace-nowrap leading-tight @min-[15rem]:ml-auto @min-[15rem]:text-right">
+                {struck && <span className="mr-1.5 text-[11.5px] text-slate-400 line-through @min-[15rem]:text-[13px]">{priceShort(struck)}</span>}
+                <span className="font-display text-[15.5px] font-bold tracking-tight text-slate-900 @min-[15rem]:text-[17px]">{priceLakh(car.price)}</span>
               </span>
             </div>
-            <p className="mt-1 text-right text-[12px] text-slate-500">Includes RC transfer &amp; more</p>
+            <p className="mt-1 hidden text-right text-[12px] text-slate-500 @min-[15rem]:block">Includes RC transfer &amp; more</p>
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-3.5 py-2 text-[12.5px] text-slate-600">
-          <span className="flex min-w-0 items-center gap-1.5">
+        <div className="flex items-center justify-center gap-2 border-t border-slate-100 bg-slate-50 px-2.5 py-1.5 text-[12.5px] text-slate-600 @min-[15rem]:justify-between @min-[15rem]:px-3.5 @min-[15rem]:py-2">
+          <span className="hidden min-w-0 items-center gap-1.5 @min-[15rem]:flex">
             <PinIcon size={14} className="shrink-0 text-slate-500" />
             <span className="truncate">Cars By Rajat, Nagpur</span>
           </span>
@@ -348,7 +353,7 @@ export function CarCard({
                 e.stopPropagation();
                 setModalMode("quote");
               }}
-              className="-my-2 -mr-2 min-h-11 shrink-0 px-2 text-[12.5px] font-bold text-brand-600 hover:text-brand-700"
+              className="-my-1.5 min-h-10 shrink-0 px-2 text-[12px] font-bold text-brand-600 hover:text-brand-700 @min-[15rem]:-my-2 @min-[15rem]:-mr-2 @min-[15rem]:min-h-11 @min-[15rem]:text-[12.5px]"
             >
               Get best price
             </button>

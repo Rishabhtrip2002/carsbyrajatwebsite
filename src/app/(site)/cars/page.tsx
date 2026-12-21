@@ -223,6 +223,7 @@ async function BudgetView({ budget }: { budget: string }) {
             viewAllText="See all in grid"
             whatsapp={s.whatsapp}
             priorityFirst
+            itemClassName="w-[44vw] max-w-[300px] sm:w-[290px]"
           />
         ) : (
           <div className="rounded-2xl border border-dashed border-ink-200 p-10 text-center">
@@ -247,6 +248,7 @@ async function BudgetView({ budget }: { budget: string }) {
             viewAllHref="/cars"
             viewAllText="View all cars"
             whatsapp={s.whatsapp}
+            itemClassName="w-[44vw] max-w-[300px] sm:w-[290px]"
           />
         )}
 
