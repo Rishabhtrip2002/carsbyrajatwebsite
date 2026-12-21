@@ -8,10 +8,15 @@ import { prisma } from "./db";
 export const SESSION_COOKIE = "cbr_session";
 const MAX_AGE = 60 * 60 * 12; // 12 hours
 
-function secret() {
+/** True when AUTH_SECRET is set and long enough to sign sessions. */
+export function authConfigured() {
   const s = process.env.AUTH_SECRET;
-  if (!s || s.length < 32) throw new Error("AUTH_SECRET missing or too short");
-  return new TextEncoder().encode(s);
+  return !!s && s.length >= 32;
+}
+
+function secret() {
+  if (!authConfigured()) throw new Error("AUTH_SECRET missing or too short");
+  return new TextEncoder().encode(process.env.AUTH_SECRET!);
 }
 
 export type Role = "ADMIN" | "EDITOR";

@@ -5,7 +5,7 @@ import { revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { assertUser, audit, createSession, destroySession, getSessionUser } from "@/lib/auth";
+import { assertUser, audit, authConfigured, createSession, destroySession, getSessionUser } from "@/lib/auth";
 import { rateLimit } from "@/lib/rate-limit";
 import { clientIp, hashIp } from "@/lib/request";
 import { carSchema, firstError, passwordSchema, settingsSchema } from "@/lib/validation";
@@ -26,6 +26,10 @@ const getDummyHash = async () => (dummyHash ??= await bcrypt.hash("timing-equali
 /* ───────────── AUTH ───────────── */
 
 export async function login(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  if (!authConfigured()) {
+    console.error("Admin login blocked: AUTH_SECRET is missing or shorter than 32 characters.");
+    return { error: "Admin login is not set up on this server yet (AUTH_SECRET is missing). Add it in the hosting environment variables and redeploy." };
+  }
   const email = String(form.get("email") || "").toLowerCase().trim().slice(0, 120);
   const password = String(form.get("password") || "").slice(0, 200);
   const ip = hashIp(await clientIp());
