@@ -4,7 +4,7 @@ import { PageHero } from "@/components/site/PageHero";
 import { EnquiryForm } from "@/components/site/EnquiryForm";
 import { ClockIcon, InstagramIcon, MailIcon, PhoneIcon, PinIcon, WhatsAppIcon } from "@/components/icons";
 
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Contact Us – Call, WhatsApp or Visit",
   description: "Contact Cars By Rajat, Nagpur. Call, WhatsApp or send a message to enquire about used cars, test drives, finance or selling your car.",

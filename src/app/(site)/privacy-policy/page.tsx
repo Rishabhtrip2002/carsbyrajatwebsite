@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getSettings, telHref } from "@/lib/site";
 import { PageHero } from "@/components/site/PageHero";
 
-export const revalidate = 86400;
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "How Cars By Rajat collects, uses and protects your personal information.",

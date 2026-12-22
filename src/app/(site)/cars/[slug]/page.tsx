@@ -16,7 +16,7 @@ import {
   CalendarIcon, CheckIcon, FuelIcon, GaugeIcon, GearIcon, PhoneIcon, ShieldIcon, UserIcon, WhatsAppIcon, CarIcon, DocIcon, PinIcon,
 } from "@/components/icons";
 
-export const revalidate = 600;
+export const dynamic = "force-dynamic";
 export const dynamicParams = true;
 export async function generateStaticParams() {
   return []; // rendered on first request, then cached (ISR)

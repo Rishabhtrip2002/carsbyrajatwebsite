@@ -4,7 +4,7 @@ import { getSettings } from "@/lib/site";
 import { PageHero } from "@/components/site/PageHero";
 import { ShieldIcon, RupeeIcon, DocIcon, SwapIcon, InstagramIcon } from "@/components/icons";
 
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "About Us – Nagpur's Trusted Used Car Dealer",
   description: "Cars By Rajat is a trusted pre-owned car dealer in Nagpur helping people buy, sell and exchange quality used cars with transparency.",

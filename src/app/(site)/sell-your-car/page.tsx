@@ -4,7 +4,7 @@ import { PageHero } from "@/components/site/PageHero";
 import { EnquiryForm } from "@/components/site/EnquiryForm";
 import { CheckIcon } from "@/components/icons";
 
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Sell Your Car in Nagpur – Best Price, Instant Payment",
   description: "Sell or exchange your used car in Nagpur with Cars By Rajat. Free evaluation, best price, instant payment and complete RC transfer paperwork.",

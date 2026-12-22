@@ -11,7 +11,7 @@ export async function db(): Promise<PrismaClient> {
   } else {
     const { PrismaD1 } = await import("@prisma/adapter-d1");
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-    const { env } = await getCloudflareContext() as { env: { DB: unknown } };
+    const { env } = await getCloudflareContext({ async: true }) as { env: { DB: unknown } };
     client = new PrismaClient({ adapter: new PrismaD1(env.DB as ConstructorParameters<typeof PrismaD1>[0]) });
   }
 

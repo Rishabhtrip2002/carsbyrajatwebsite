@@ -17,7 +17,7 @@ import {
   ArrowRight, CarIcon, DocIcon, InstagramIcon, PhoneIcon, RupeeIcon, ShieldIcon, SwapIcon, WhatsAppIcon, CheckIcon,
 } from "@/components/icons";
 
-export const revalidate = 600;
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: { absolute: "Cars By Rajat | Trusted Second Hand Cars in Nagpur" },
