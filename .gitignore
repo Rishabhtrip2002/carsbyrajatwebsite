@@ -18,3 +18,6 @@ next-env.d.ts
 
 # demo snapshot for the Vercel preview (no customer data)
 !/demo/carsbyrajat.db
+
+# D1 admin insert (contains password hash)
+d1/admin.sql
