@@ -4,13 +4,14 @@ import bcrypt from "bcryptjs";
 import { revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { assertUser, audit, authConfigured, createSession, destroySession, getSessionUser } from "@/lib/auth";
 import { rateLimit } from "@/lib/rate-limit";
 import { clientIp, hashIp } from "@/lib/request";
 import { carSchema, firstError, passwordSchema, settingsSchema } from "@/lib/validation";
 import { carTitle, slugify } from "@/lib/format";
 import { deleteImageFiles, processUpload } from "@/lib/images";
+import { IMAGE_WIDTHS, type ImageWidth } from "@/lib/format";
 import { LEAD_STATUSES, CAR_STATUSES } from "@/lib/constants";
 import { SETTING_KEYS } from "@/lib/site";
 import { ROTATION_KEYS } from "@/lib/placement";
@@ -32,7 +33,7 @@ export async function login(_prev: ActionResult, form: FormData): Promise<Action
   }
   const email = String(form.get("email") || "").toLowerCase().trim().slice(0, 120);
   const password = String(form.get("password") || "").slice(0, 200);
-  const ip = hashIp(await clientIp());
+  const ip = await hashIp(await clientIp());
 
   const byIp = rateLimit(`login-ip:${ip}`, 10, 15 * 60 * 1000);
   const byEmail = rateLimit(`login-email:${email}`, 5, 15 * 60 * 1000);
@@ -40,6 +41,7 @@ export async function login(_prev: ActionResult, form: FormData): Promise<Action
     return { error: `Too many attempts. Try again in ${Math.ceil(Math.max(byIp.retryAfter, byEmail.retryAfter) / 60)} minutes.` };
   }
 
+  const prisma = await db();
   const user = email ? await prisma.user.findUnique({ where: { email } }) : null;
   const valid = await bcrypt.compare(password, user?.passwordHash || (await getDummyHash()));
   if (!user || !valid || !user.active) {
@@ -62,6 +64,7 @@ export async function logout() {
 /* ───────────── CARS ───────────── */
 
 async function uniqueSlug(base: string, excludeId?: string) {
+  const prisma = await db();
   let slug = base || "car";
   for (let i = 2; i < 100; i++) {
     const hit = await prisma.car.findUnique({ where: { slug }, select: { id: true } });
@@ -92,18 +95,29 @@ export async function saveCar(_prev: ActionResult, form: FormData): Promise<Acti
     return { error: "Please fix the highlighted fields.", fieldErrors: { oldPrice: "Old price must be higher than the selling price (or leave it empty)." } };
   }
 
+  const prisma = await db();
   const existing = id ? await prisma.car.findUnique({ where: { id }, include: { images: true } }) : null;
   if (id && !existing) return { error: "Car not found (it may have been deleted)." };
 
   const remove = new Set(String(form.get("removeImages") || "").split(",").filter(Boolean));
   const keepCount = (existing?.images.length ?? 0) - [...remove].filter((r) => existing?.images.some((i) => i.id === r)).length;
-  const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
-  if (keepCount + files.length > MAX_IMAGES) return { error: `Maximum ${MAX_IMAGES} photos per car.` };
+  const photoCount = Number(form.get("photoCount") || "0");
+  if (keepCount + photoCount > MAX_IMAGES) return { error: `Maximum ${MAX_IMAGES} photos per car.` };
 
-  // Process uploads first (fail early, before touching the DB)
+  // Extract pre-processed variants from the client
   const uploaded: { file: string; width: number; height: number }[] = [];
   try {
-    for (const f of files) uploaded.push(await processUpload(f));
+    for (let i = 0; i < photoCount; i++) {
+      const variants = new Map<ImageWidth, ArrayBuffer>();
+      for (const size of IMAGE_WIDTHS) {
+        const f = form.get(`variant_${i}_${size}`);
+        if (f instanceof File && f.size > 0) {
+          variants.set(size, await f.arrayBuffer());
+        }
+      }
+      if (variants.size !== IMAGE_WIDTHS.length) throw new Error("Missing image variants. Please try again.");
+      uploaded.push(await processUpload(variants));
+    }
   } catch (err) {
     await Promise.all(uploaded.map((u) => deleteImageFiles(u.file)));
     return { error: err instanceof Error ? err.message : "Image upload failed." };
@@ -167,6 +181,7 @@ export async function saveCar(_prev: ActionResult, form: FormData): Promise<Acti
 
 export async function setCarStatus(id: string, status: string) {
   const user = await assertUser();
+  const prisma = await db();
   if (!(CAR_STATUSES as readonly string[]).includes(status)) throw new Error("Bad status");
   await prisma.car.update({ where: { id }, data: { status, soldAt: status === "SOLD" ? new Date() : null } });
   revalidateTag("cars");
@@ -176,6 +191,7 @@ export async function setCarStatus(id: string, status: string) {
 
 export async function toggleFeatured(id: string) {
   const user = await assertUser();
+  const prisma = await db();
   const car = await prisma.car.findUniqueOrThrow({ where: { id }, select: { featured: true } });
   await prisma.car.update({ where: { id }, data: { featured: !car.featured } });
   revalidateTag("cars");
@@ -184,6 +200,7 @@ export async function toggleFeatured(id: string) {
 
 export async function deleteCar(id: string) {
   const user = await assertUser("ADMIN");
+  const prisma = await db();
   const car = await prisma.car.findUnique({ where: { id }, include: { images: true } });
   if (!car) return;
   await prisma.car.delete({ where: { id } });
@@ -196,6 +213,7 @@ export async function deleteCar(id: string) {
 
 export async function updateLead(id: string, data: { status?: string; notes?: string }) {
   const user = await assertUser();
+  const prisma = await db();
   const patch: { status?: string; notes?: string } = {};
   if (data.status) {
     if (!(LEAD_STATUSES as readonly string[]).includes(data.status)) throw new Error("Bad status");
@@ -208,6 +226,7 @@ export async function updateLead(id: string, data: { status?: string; notes?: st
 
 export async function deleteLead(id: string) {
   const user = await assertUser("ADMIN");
+  const prisma = await db();
   await prisma.enquiry.delete({ where: { id } });
   await audit(user, "lead.delete", id);
 }
@@ -226,6 +245,7 @@ export async function saveSettings(_prev: ActionResult, form: FormData): Promise
     const e = firstError(parsed.error);
     return { error: e.message, fieldErrors: e.fieldErrors };
   }
+  const prisma = await db();
   await prisma.$transaction(
     SETTING_KEYS.map((key) =>
       prisma.setting.upsert({ where: { key }, update: { value: parsed.data[key] }, create: { key, value: parsed.data[key] } })
@@ -258,6 +278,7 @@ export async function createUser(_prev: ActionResult, form: FormData): Promise<A
     return { error: e.message, fieldErrors: e.fieldErrors };
   }
   const { password, ...rest } = parsed.data;
+  const prisma = await db();
   if (await prisma.user.findUnique({ where: { email: rest.email } })) return { error: "A user with this email already exists." };
   await prisma.user.create({ data: { ...rest, passwordHash: await bcrypt.hash(password, 12) } });
   await audit(me, "user.create", `${rest.email} (${rest.role})`);
@@ -267,6 +288,7 @@ export async function createUser(_prev: ActionResult, form: FormData): Promise<A
 export async function updateUser(id: string, patch: { role?: "ADMIN" | "EDITOR"; active?: boolean }) {
   const me = await assertUser("ADMIN");
   if (id === me.id) throw new Error("You cannot change your own role or status.");
+  const prisma = await db();
   const data: { role?: string; active?: boolean; tokenVersion?: { increment: number } } = {};
   if (patch.role === "ADMIN" || patch.role === "EDITOR") data.role = patch.role;
   if (typeof patch.active === "boolean") {
@@ -288,6 +310,7 @@ export async function changePassword(_prev: ActionResult, form: FormData): Promi
   const next = passwordSchema.safeParse(String(form.get("next") || ""));
   if (!next.success) return { error: next.error.issues[0].message };
   if (form.get("next") !== form.get("confirm")) return { error: "New passwords do not match." };
+  const prisma = await db();
   const u = await prisma.user.findUniqueOrThrow({ where: { id: me.id } });
   if (!(await bcrypt.compare(current, u.passwordHash))) return { error: "Current password is incorrect." };
   const updated = await prisma.user.update({
@@ -303,6 +326,7 @@ export async function changePassword(_prev: ActionResult, form: FormData): Promi
 
 export async function clearErrors() {
   const me = await assertUser("ADMIN");
+  const prisma = await db();
   await prisma.errorLog.deleteMany({});
   await audit(me, "errors.clear");
 }
@@ -352,6 +376,7 @@ export async function createRequirement(_prev: ActionResult, form: FormData): Pr
   }
   const parsed = requirementSchema.safeParse(Object.fromEntries(form.entries()));
   if (!parsed.success) return { error: "Please fix the highlighted fields.", fieldErrors: firstError(parsed.error).fieldErrors };
+  const prisma = await db();
   const req = await prisma.requirement.create({ data: parsed.data });
   await audit(user, "requirement.create", `${req.brand} ${req.model} for ${req.customerName}`);
   const car = await matchCarForRequirement(req.id);
@@ -368,6 +393,7 @@ const REQ_STATUSES = ["OPEN", "FULFILLED", "CANCELLED"] as const;
 
 export async function setRequirementStatus(id: string, status: string) {
   const user = await assertUser();
+  const prisma = await db();
   if (!(REQ_STATUSES as readonly string[]).includes(status)) throw new Error("Bad status");
   await prisma.requirement.update({
     where: { id },
@@ -381,6 +407,7 @@ export async function setRequirementStatus(id: string, status: string) {
 
 export async function deleteRequirement(id: string) {
   const user = await assertUser();
+  const prisma = await db();
   await prisma.requirement.delete({ where: { id } });
   await audit(user, "requirement.delete", id);
 }
@@ -414,6 +441,7 @@ export async function createFollowUp(_prev: ActionResult, form: FormData): Promi
   const parsed = followUpSchema.safeParse(Object.fromEntries(form.entries()));
   if (!parsed.success) return { error: "Please fix the highlighted fields.", fieldErrors: firstError(parsed.error).fieldErrors };
   const { enquiryId, ...rest } = parsed.data;
+  const prisma = await db();
   const linked = enquiryId ? await prisma.enquiry.findUnique({ where: { id: enquiryId }, select: { id: true } }) : null;
   const f = await prisma.followUp.create({ data: { ...rest, enquiryId: linked?.id ?? null } });
   await audit(user, "followup.create", `${f.name} ${f.dueAt.toISOString()}`);
@@ -423,6 +451,7 @@ export async function createFollowUp(_prev: ActionResult, form: FormData): Promi
 /** Mark done; optionally log what happened and schedule the next call. */
 export async function completeFollowUp(id: string, opts: { notes?: string; nextDueAt?: string } = {}) {
   const user = await assertUser();
+  const prisma = await db();
   const f = await prisma.followUp.findUniqueOrThrow({ where: { id } });
   const notes = opts.notes?.trim().slice(0, 1000);
   await prisma.followUp.update({
@@ -440,6 +469,7 @@ export async function completeFollowUp(id: string, opts: { notes?: string; nextD
 
 export async function rescheduleFollowUp(id: string, dueAt: string) {
   const user = await assertUser();
+  const prisma = await db();
   const d = new Date(dueAt);
   if (Number.isNaN(d.getTime())) throw new Error("Bad date");
   await prisma.followUp.update({ where: { id }, data: { dueAt: d, status: "PENDING", doneAt: null } });
@@ -448,6 +478,7 @@ export async function rescheduleFollowUp(id: string, dueAt: string) {
 
 export async function deleteFollowUp(id: string) {
   const user = await assertUser();
+  const prisma = await db();
   await prisma.followUp.delete({ where: { id } });
   await audit(user, "followup.delete", id);
 }
@@ -459,6 +490,7 @@ const idList = z.array(z.string().regex(/^[a-z0-9]{10,40}$/i)).max(300);
 /** Featured slider = exactly `ids`, in this order. `removed` cars stop being featured. */
 export async function saveFeaturedOrder(ids: string[], removed: string[] = []) {
   const user = await assertUser();
+  const prisma = await db();
   const list = idList.parse(ids);
   const drop = idList.parse(removed).filter((id) => !list.includes(id));
   await prisma.$transaction([
@@ -473,6 +505,7 @@ export async function saveFeaturedOrder(ids: string[], removed: string[] = []) {
 /** Cars pinned to the top of Buy Cars ("Recommended" sort), in this order. */
 export async function savePinnedOrder(ids: string[]) {
   const user = await assertUser();
+  const prisma = await db();
   const list = idList.parse(ids);
   await prisma.$transaction([
     prisma.car.updateMany({ where: { pinRank: { not: null } }, data: { pinRank: null } }),
@@ -501,6 +534,7 @@ export async function saveRotation(_prev: ActionResult, form: FormData): Promise
     return { error: e.message, fieldErrors: e.fieldErrors };
   }
   const v = { [ROTATION_KEYS.enabled]: parsed.data.enabled ? "1" : "0", [ROTATION_KEYS.days]: String(parsed.data.days), [ROTATION_KEYS.slots]: String(parsed.data.slots) };
+  const prisma = await db();
   await prisma.$transaction(Object.entries(v).map(([key, value]) => prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value } })));
   revalidateTag("cars");
   revalidateTag("settings");
@@ -546,17 +580,23 @@ export async function saveAd(_prev: ActionResult, form: FormData): Promise<Actio
   const d = parsed.data;
   if (d.startsAt && d.endsAt && d.endsAt < d.startsAt) return { error: "Please fix the highlighted fields.", fieldErrors: { endsAt: "End date is before the start date" } };
 
+  const prisma = await db();
   const existing = id ? await prisma.ad.findUnique({ where: { id } }) : null;
   if (id && !existing) return { error: "Ad not found (it may have been deleted)." };
   if (d.carId && !(await prisma.car.findUnique({ where: { id: d.carId }, select: { id: true } }))) d.carId = null;
 
-  const photo = form.get("image");
   const removeImage = form.get("removeImage") === "1";
   let image = removeImage ? null : existing?.image ?? null;
   let uploaded: string | null = null;
-  if (photo instanceof File && photo.size > 0) {
+  // Ad image: extract pre-processed variants from client
+  const adVariants = new Map<ImageWidth, ArrayBuffer>();
+  for (const size of IMAGE_WIDTHS) {
+    const f = form.get(`ad_variant_${size}`);
+    if (f instanceof File && f.size > 0) adVariants.set(size, await f.arrayBuffer());
+  }
+  if (adVariants.size === IMAGE_WIDTHS.length) {
     try {
-      uploaded = (await processUpload(photo)).file;
+      uploaded = (await processUpload(adVariants)).file;
       image = uploaded;
     } catch (err) {
       return { error: err instanceof Error ? err.message : "Image upload failed." };
@@ -586,6 +626,7 @@ export async function saveAd(_prev: ActionResult, form: FormData): Promise<Actio
 
 export async function toggleAd(id: string) {
   const user = await assertUser();
+  const prisma = await db();
   const ad = await prisma.ad.findUniqueOrThrow({ where: { id }, select: { active: true } });
   await prisma.ad.update({ where: { id }, data: { active: !ad.active } });
   revalidateTag("ads");
@@ -595,6 +636,7 @@ export async function toggleAd(id: string) {
 /** Swaps the ad with its neighbour in the same placement. */
 export async function moveAd(id: string, dir: -1 | 1) {
   const user = await assertUser();
+  const prisma = await db();
   const ad = await prisma.ad.findUniqueOrThrow({ where: { id } });
   const list = await prisma.ad.findMany({ where: { placement: ad.placement }, orderBy: [{ position: "asc" }, { createdAt: "desc" }], select: { id: true } });
   const i = list.findIndex((a) => a.id === id);
@@ -608,6 +650,7 @@ export async function moveAd(id: string, dir: -1 | 1) {
 
 export async function deleteAd(id: string) {
   const user = await assertUser();
+  const prisma = await db();
   const ad = await prisma.ad.findUnique({ where: { id } });
   if (!ad) return;
   await prisma.ad.delete({ where: { id } });

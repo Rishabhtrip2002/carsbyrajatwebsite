@@ -3,8 +3,7 @@
 import { useState, useRef, useEffect, useCallback, MouseEvent, TouchEvent, type PointerEvent } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { emi, formatKm, priceLakh, priceShort } from "@/lib/format";
-import { imageUrl } from "@/lib/format";
+import { emi, formatKm, imageSrcSet, imageUrl, priceLakh, priceShort } from "@/lib/format";
 import { CarIcon, CheckIcon, HeartIcon, ArrowLeft, ArrowRight, PinIcon } from "@/components/icons";
 import { QuoteModal } from "./QuoteModal";
 import { usePdfSelection } from "./PdfSelectionProvider";
@@ -28,14 +27,22 @@ export type CardCar = {
   images: { file: string; width?: number; height?: number }[];
 };
 
+/** Default `sizes`: catalogue grid (1 column on phones, 2 on tablets, ~300px cards on desktop).
+ *  The min-resolution entry caps 3× phones at ~2× pixels: no visible difference on a card,
+ *  ~40% fewer bytes. (Full resolution is kept for the car page gallery and zoom.) */
+export const CARD_IMAGE_SIZES = "(min-width: 1280px) 300px, (min-width: 640px) 45vw, (min-resolution: 2.5dppx) 62vw, 92vw";
+
 export function CarCard({
   car,
   priority = false,
   whatsapp = "918378070386",
+  imageSizes = CARD_IMAGE_SIZES,
 }: {
   car: CardCar;
   priority?: boolean;
   whatsapp?: string;
+  /** How wide the card's photo renders, so the browser fetches the right width from the srcset. */
+  imageSizes?: string;
 }) {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isFavorite, setIsFavorite] = useState(false);
@@ -212,11 +219,15 @@ export function CarCard({
             {currentImg ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={imageUrl(currentImg.file, 480)}
+                src={imageUrl(currentImg.file, 800)}
+                srcSet={imageSrcSet(currentImg.file)}
+                // "auto" lets supporting browsers size lazy images from the real rendered width.
+                sizes={priority ? imageSizes : `auto, ${imageSizes}`}
                 alt={formattedTitle}
                 width={currentImg.width || 480}
                 height={currentImg.height || 300}
                 loading={priority ? "eager" : "lazy"}
+                fetchPriority={priority && activeImageIndex === 0 ? "high" : undefined}
                 decoding="async"
                 className={`h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.04] ${sold ? "grayscale" : ""}`}
               />

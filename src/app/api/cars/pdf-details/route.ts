@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma, tuneDb } from "@/lib/db";
+import { db } from "@/lib/db";
 import { PUBLIC_STATUSES } from "@/lib/cars";
 
 const Schema = z.object({
@@ -16,8 +16,8 @@ export async function POST(req: Request) {
     }
 
     const uniqueSlugs = Array.from(new Set(parsed.data.slugs));
-    await tuneDb();
 
+    const prisma = await db();
     const rows = await prisma.car.findMany({
       where: {
         slug: { in: uniqueSlugs },

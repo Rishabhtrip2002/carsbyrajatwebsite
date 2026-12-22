@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CarIcon, CloseIcon } from "@/components/icons";
+import { imageSrcSet, imageUrl as url } from "@/lib/format";
 
 type Img = { file: string; width: number; height: number };
-const url = (f: string, s: 480 | 1200) => `/media/${f}-${s}.webp`;
 
 export function Gallery({ images, title, overlay }: { images: Img[]; title: string; overlay?: React.ReactNode }) {
   const [i, setI] = useState(0);
@@ -68,12 +68,13 @@ export function Gallery({ images, title, overlay }: { images: Img[]; title: stri
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={url(img.file, 1200)}
-                srcSet={`${url(img.file, 480)} 480w, ${url(img.file, 1200)} 1200w`}
-                sizes="(min-width:1024px) 55vw, 100vw"
+                srcSet={imageSrcSet(img.file)}
+                sizes="(min-width:1280px) 700px, (min-width:1024px) 55vw, 100vw"
                 alt={`${title} — photo ${k + 1}`}
                 width={img.width}
                 height={img.height}
                 loading={k === 0 ? "eager" : "lazy"}
+                decoding={k === 0 ? "sync" : "async"}
                 fetchPriority={k === 0 ? "high" : undefined}
                 className="h-full w-full object-cover"
               />
@@ -107,7 +108,7 @@ export function Gallery({ images, title, overlay }: { images: Img[]; title: stri
               className={`h-12 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition sm:h-14 sm:w-20 ${k === i ? "border-brand-400" : "border-transparent opacity-70 hover:opacity-100"}`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={url(img.file, 480)} alt="" loading="lazy" width={112} height={84} className="h-full w-full object-cover" />
+              <img src={url(img.file, 480)} alt="" loading="lazy" decoding="async" width={112} height={84} className="h-full w-full object-cover" />
             </button>
           ))}
         </div>
@@ -116,7 +117,7 @@ export function Gallery({ images, title, overlay }: { images: Img[]; title: stri
       {zoom && (
         <div role="dialog" aria-modal="true" aria-label={`${title} photos`} className="fixed inset-0 z-[60] flex items-center justify-center bg-ink-950/95 p-4" onClick={() => setZoom(false)}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={url(images[i].file, 1200)} alt={`${title} — photo ${i + 1}`} className="max-h-full max-w-full rounded-xl object-contain" onClick={(e) => e.stopPropagation()} />
+          <img src={url(images[i].file, 1600)} srcSet={imageSrcSet(images[i].file)} sizes="100vw" alt={`${title} — photo ${i + 1}`} className="max-h-full max-w-full rounded-xl object-contain" onClick={(e) => e.stopPropagation()} />
           <button type="button" autoFocus onClick={() => setZoom(false)} aria-label="Close" className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20">
             <CloseIcon size={22} />
           </button>

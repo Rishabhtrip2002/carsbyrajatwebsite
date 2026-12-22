@@ -1,7 +1,8 @@
 // SQLite is fast and zero-maintenance for a single-server deployment (100k+ visits/month is easy).
 // To move to PostgreSQL later: change provider to "postgresql" and DATABASE_URL.
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {

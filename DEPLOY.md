@@ -1,5 +1,7 @@
 # Deploy Cars By Rajat on a VPS — step by step
 
+> **Shared VPS with Docker?** Use [DOCKER.md](DOCKER.md) instead. This guide is the non-Docker (PM2) setup.
+
 This takes about **45–60 minutes** the first time. Every command is copy-paste. Lines starting with `#` are notes.
 
 **You need:**

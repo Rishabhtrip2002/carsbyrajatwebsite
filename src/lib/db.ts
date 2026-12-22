@@ -1,26 +1,20 @@
 import { PrismaClient } from "@prisma/client";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 
-// Vercel has a read-only disk: run the demo snapshot from a writable /tmp copy (resets on cold start).
-function demoDbUrl() {
-  if (!process.env.VERCEL) return undefined;
-  const dst = path.join(os.tmpdir(), `carsbyrajat-demo-${process.env.VERCEL_GIT_COMMIT_SHA || "empty-inventory-v1"}.db`);
-  if (!fs.existsSync(dst)) fs.copyFileSync(path.join(process.cwd(), "demo", "carsbyrajat.db"), dst);
-  return `file:${dst.replace(/\\/g, "/")}`;
-}
+const g = globalThis as unknown as { _prisma?: PrismaClient };
 
-const g = globalThis as unknown as { prisma?: PrismaClient; tuned?: boolean };
-export const prisma = g.prisma ?? new PrismaClient({ datasourceUrl: demoDbUrl() });
-if (process.env.NODE_ENV !== "production") g.prisma = prisma;
+export async function db(): Promise<PrismaClient> {
+  if (g._prisma) return g._prisma;
 
-/** SQLite pragmas for concurrent reads + durability (WAL). Safe to call repeatedly. */
-export async function tuneDb() {
-  if (g.tuned || !process.env.DATABASE_URL?.startsWith("file:")) return;
-  g.tuned = true;
-  try {
-    await prisma.$queryRawUnsafe("PRAGMA journal_mode=WAL;");
-    await prisma.$queryRawUnsafe("PRAGMA busy_timeout=5000;");
-  } catch {}
+  let client: PrismaClient;
+  if (process.env.DATABASE_URL) {
+    client = new PrismaClient();
+  } else {
+    const { PrismaD1 } = await import("@prisma/adapter-d1");
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const { env } = await getCloudflareContext() as { env: { DB: unknown } };
+    client = new PrismaClient({ adapter: new PrismaD1(env.DB as ConstructorParameters<typeof PrismaD1>[0]) });
+  }
+
+  if (process.env.NODE_ENV !== "production") g._prisma = client;
+  return client;
 }

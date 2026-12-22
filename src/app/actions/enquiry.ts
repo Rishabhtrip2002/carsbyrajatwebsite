@@ -1,6 +1,6 @@
 "use server";
 
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { clientIp, hashIp } from "@/lib/request";
 import { enquirySchema, firstError } from "@/lib/validation";
@@ -26,7 +26,7 @@ export async function submitEnquiry(_prev: EnquiryState | null, form: FormData):
 
   // Spam protection 3: rate limit per IP
   const ip = await clientIp();
-  const ipHash = hashIp(ip);
+  const ipHash = await hashIp(ip);
   const rl = rateLimit(`enquiry:${ipHash}`, 5, 10 * 60 * 1000);
   if (!rl.ok) return { ok: false, message: `Too many requests. Please try again in ${Math.ceil(rl.retryAfter / 60)} min or call us directly.` };
 
@@ -38,6 +38,7 @@ export async function submitEnquiry(_prev: EnquiryState | null, form: FormData):
   const d = parsed.data;
 
   try {
+    const prisma = await db();
     let carLabel: string | undefined;
     let carId: string | undefined;
     if (d.carId) {

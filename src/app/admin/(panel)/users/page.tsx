@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { timeAgo } from "@/lib/format";
 import { createUser } from "../../actions";
@@ -10,6 +10,7 @@ export const metadata = { title: "Team & roles" };
 
 export default async function UsersPage() {
   const me = await requireUser("ADMIN");
+  const prisma = await db();
   const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
   return (
     <>

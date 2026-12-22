@@ -1,11 +1,14 @@
 node_modules
 .next
+.open-next
 .env
 .env.local
 *.db
 *.db-journal
 /storage
 /backups
+# Docker: database, photos and backups on the server
+/data
 next-env.d.ts
 *.tsbuildinfo
 

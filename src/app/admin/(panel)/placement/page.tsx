@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { carTitle, formatPrice, imageUrl } from "@/lib/format";
 import { boostedThisWeek, readRotation } from "@/lib/placement";
@@ -12,6 +12,7 @@ export const metadata = { title: "Placement" };
 
 export default async function PlacementPage() {
   await requireUser();
+  const prisma = await db();
   const [cars, rot] = await Promise.all([
     prisma.car.findMany({
       where: { status: { in: ["AVAILABLE", "BOOKED"] } },

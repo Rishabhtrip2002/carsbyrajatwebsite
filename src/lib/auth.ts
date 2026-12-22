@@ -3,12 +3,11 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { prisma } from "./db";
+import { db } from "./db";
 
 export const SESSION_COOKIE = "cbr_session";
-const MAX_AGE = 60 * 60 * 12; // 12 hours
+const MAX_AGE = 60 * 60 * 12;
 
-/** True when AUTH_SECRET is set and long enough to sign sessions. */
 export function authConfigured() {
   const s = process.env.AUTH_SECRET;
   return !!s && s.length >= 32;
@@ -42,13 +41,13 @@ export async function destroySession() {
   (await cookies()).delete(SESSION_COOKIE);
 }
 
-/** Verifies the JWT AND that the user still exists, is active and the token wasn't revoked. */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secret(), { algorithms: ["HS256"] });
     if (!payload.sub) return null;
+    const prisma = await db();
     const u = await prisma.user.findUnique({ where: { id: payload.sub } });
     if (!u || !u.active || u.tokenVersion !== payload.v) return null;
     return { id: u.id, name: u.name, email: u.email, role: u.role as Role };
@@ -57,7 +56,6 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   }
 });
 
-/** For pages: redirect to login / dashboard when not allowed. */
 export async function requireUser(role?: Role) {
   const u = await getSessionUser();
   if (!u) redirect("/admin/login");
@@ -65,7 +63,6 @@ export async function requireUser(role?: Role) {
   return u;
 }
 
-/** For server actions / API: throw so nothing is mutated. */
 export async function assertUser(role?: Role) {
   const u = await getSessionUser();
   if (!u) throw new Error("UNAUTHORIZED");
@@ -75,6 +72,7 @@ export async function assertUser(role?: Role) {
 
 export async function audit(user: SessionUser | null, action: string, target?: string) {
   try {
+    const prisma = await db();
     await prisma.auditLog.create({ data: { userId: user?.id, userEmail: user?.email, action, target } });
   } catch {}
 }

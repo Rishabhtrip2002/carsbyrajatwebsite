@@ -1,11 +1,34 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveAd, type ActionResult } from "@/app/admin/actions";
 import { AD_PLACEMENTS } from "@/lib/adConfig";
 import { AdCard, AdSlide } from "@/components/site/Ads";
 import { AlertIcon, CheckIcon } from "@/components/icons";
+
+const IMAGE_SIZES = [480, 800, 1200, 1600] as const;
+
+async function generateAdVariants(file: File): Promise<Map<number, Blob>> {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" } as ImageBitmapOptions);
+  const variants = new Map<number, Blob>();
+  const maxH = (w: number) => Math.round((w * 4) / 3);
+  for (const size of IMAGE_SIZES) {
+    const scale = Math.min(1, size / bmp.width, maxH(size) / bmp.height);
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d")!;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/webp", 0.82));
+    variants.set(size, blob ?? await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), "image/jpeg", 0.85)));
+  }
+  bmp.close();
+  return variants;
+}
 
 export type AdInitial = {
   id?: string;
@@ -32,6 +55,8 @@ export function AdForm({ initial, cars }: { initial?: AdInitial; cars: CarOpt[] 
   const [carId, setCarId] = useState(initial?.carId ?? "");
   const [upload, setUpload] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const fileRef = useRef<File | null>(null);
   const err = state?.fieldErrors ?? {};
 
   useEffect(() => () => void (upload && URL.revokeObjectURL(upload)), [upload]);
@@ -51,9 +76,22 @@ export function AdForm({ initial, cars }: { initial?: AdInitial; cars: CarOpt[] 
 
   return (
     <form
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
+        fd.delete("image");
+        const file = fileRef.current;
+        if (file) {
+          setProcessing(true);
+          try {
+            const variants = await generateAdVariants(file);
+            for (const [size, blob] of variants) {
+              fd.set(`ad_variant_${size}`, blob, `ad_${size}.webp`);
+            }
+          } finally {
+            setProcessing(false);
+          }
+        }
         startTransition(() => run(fd));
       }}
       className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
@@ -102,7 +140,8 @@ export function AdForm({ initial, cars }: { initial?: AdInitial; cars: CarOpt[] 
             type="file"
             accept="image/jpeg,image/png,image/webp,image/avif"
             onChange={(e) => {
-              const f = e.target.files?.[0];
+              const f = e.target.files?.[0] ?? null;
+              fileRef.current = f;
               setUpload(f ? URL.createObjectURL(f) : null);
               if (f) setRemoveImage(false);
             }}
@@ -134,8 +173,8 @@ export function AdForm({ initial, cars }: { initial?: AdInitial; cars: CarOpt[] 
             {state.ok ? state.message : state.error}
           </p>
         )}
-        <button type="submit" disabled={pending} className="btn-dark w-full sm:w-auto">
-          {pending ? "Saving…" : initial?.id ? "Save changes" : "Create ad"}
+        <button type="submit" disabled={pending || processing} className="btn-dark w-full sm:w-auto">
+          {processing ? "Processing image…" : pending ? "Saving…" : initial?.id ? "Save changes" : "Create ad"}
         </button>
       </div>
 

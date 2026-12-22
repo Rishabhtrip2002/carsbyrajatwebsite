@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { imageUrl } from "@/lib/format";
 import { AD_PLACEMENTS, adState } from "@/lib/ads";
@@ -19,6 +19,7 @@ const fmtDay = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", mont
 
 export default async function AdsPage() {
   await requireUser();
+  const prisma = await db();
   const ads = await prisma.ad.findMany({
     orderBy: [{ position: "asc" }, { createdAt: "desc" }],
     include: { car: { select: { images: { orderBy: { position: "asc" }, take: 1, select: { file: true } } } } },

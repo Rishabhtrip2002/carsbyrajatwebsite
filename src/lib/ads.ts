@@ -1,6 +1,6 @@
 import { PUBLIC_STATUSES } from "./cars";
 import { unstable_cache } from "next/cache";
-import { prisma } from "./db";
+import { db } from "./db";
 
 export { AD_PLACEMENTS, isSafeAdHref, type AdPlacement } from "./adConfig";
 import type { AdPlacement } from "./adConfig";
@@ -18,6 +18,7 @@ export function adState(a: { active: boolean; startsAt: Date | null; endsAt: Dat
 export const getAds = unstable_cache(
   async (placement: AdPlacement): Promise<PublicAd[]> => {
     try {
+      const prisma = await db();
       const now = new Date();
       const ads = await prisma.ad.findMany({
         where: {

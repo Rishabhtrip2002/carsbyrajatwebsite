@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { ModelFolder } from "@/lib/cars";
 import { MODEL_BODY_TABS } from "@/lib/constants";
-import { formatPrice, imageUrl } from "@/lib/format";
+import { formatPrice, imageSrcSet, imageUrl } from "@/lib/format";
 import { ArrowLeft, ArrowRight, CarIcon } from "@/components/icons";
 
 type Tab = (typeof MODEL_BODY_TABS)[number];
@@ -85,6 +85,8 @@ export function ModelExplorer({ folders }: { folders: ModelFolder[] }) {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={imageUrl(m.image.file, 480)}
+                      srcSet={imageSrcSet(m.image.file)}
+                      sizes="auto, (min-width: 1024px) 290px, (min-resolution: 2.5dppx) 31vw, 46vw"
                       alt={`${m.brand} ${m.model}`}
                       width={m.image.width || 480}
                       height={m.image.height || 300}

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { PageHeader, Panel, EmptyState } from "@/components/admin/ui";
 import { FollowUpForm } from "@/components/admin/FollowUpForm";
@@ -33,6 +33,7 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
   const where: Prisma.FollowUpWhereInput = { ...byTab[tab] };
   if (q) where.OR = [{ name: { contains: q } }, { phone: { contains: q.replace(/\D/g, "") || q } }, { topic: { contains: q } }];
 
+  const prisma = await db();
   const [items, overdue, today, upcoming, done] = await Promise.all([
     prisma.followUp.findMany({ where, orderBy: tab === "DONE" ? { doneAt: "desc" } : { dueAt: "asc" }, take: 300 }),
     prisma.followUp.count({ where: { status: "PENDING", dueAt: { lt: start } } }),

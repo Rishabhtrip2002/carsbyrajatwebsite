@@ -1,4 +1,25 @@
-export const imageUrl = (file: string, size: 480 | 1200 = 1200) => `/media/${file}-${size}.webp`;
+/* ───────────── Car photo URLs ─────────────
+   Uploads are stored as WebP variants named `<base>-<width>.webp`.
+   Current uploads (base starts with "v2-") have 4 widths; older uploads only 480 + 1200. */
+export const IMAGE_WIDTHS = [480, 800, 1200, 1600] as const;
+export const LEGACY_IMAGE_WIDTHS = [480, 1200] as const;
+export type ImageWidth = (typeof IMAGE_WIDTHS)[number];
+export const IMAGE_VERSION_PREFIX = "v2-";
+
+/** Widths that actually exist for this stored photo. */
+export const imageWidths = (file: string): readonly ImageWidth[] =>
+  file.startsWith(IMAGE_VERSION_PREFIX) ? IMAGE_WIDTHS : LEGACY_IMAGE_WIDTHS;
+
+/** URL of one variant; falls back to the nearest larger width an older upload has. */
+export function imageUrl(file: string, size: ImageWidth = 1200) {
+  const widths = imageWidths(file);
+  const w = widths.find((x) => x >= size) ?? widths[widths.length - 1];
+  return `/media/${file}-${w}.webp`;
+}
+
+/** `srcset` listing every stored width, so the browser downloads only the size the screen needs. */
+export const imageSrcSet = (file: string) =>
+  imageWidths(file).map((w) => `/media/${file}-${w}.webp ${w}w`).join(", ");
 
 export function formatPrice(inr: number) {
   if (inr >= 10000000) return `₹${trim(inr / 10000000)} Cr`;

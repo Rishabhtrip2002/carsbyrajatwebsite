@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { BudgetBracket } from "@/lib/cars";
-import { imageUrl } from "@/lib/format";
+import { imageSrcSet, imageUrl } from "@/lib/format";
 import { ArrowRight, CarIcon } from "@/components/icons";
 
 export function BudgetSection({ brackets, total }: { brackets: BudgetBracket[]; total: number }) {
@@ -26,6 +26,8 @@ export function BudgetSection({ brackets, total }: { brackets: BudgetBracket[]; 
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={imageUrl(b.image.file, 480)}
+                    srcSet={imageSrcSet(b.image.file)}
+                    sizes="(min-width: 1024px) 290px, (min-resolution: 2.5dppx) 31vw, 46vw"
                     alt=""
                     width={b.image.width || 480}
                     height={b.image.height || 320}

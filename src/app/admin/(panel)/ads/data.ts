@@ -1,8 +1,9 @@
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { carTitle, formatPrice, imageUrl } from "@/lib/format";
 
 /** Cars that can be promoted in an ad. */
 export async function adCarOptions() {
+  const prisma = await db();
   const cars = await prisma.car.findMany({
     where: { status: { in: ["AVAILABLE", "BOOKED"] } },
     orderBy: [{ brand: "asc" }, { model: "asc" }],

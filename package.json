@@ -5,6 +5,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
+    "build:cf": "prisma generate && npx opennextjs-cloudflare build",
+    "preview:cf": "npx wrangler dev",
+    "deploy:cf": "npx wrangler deploy",
     "start": "next start",
     "lint": "next lint",
     "db:push": "prisma db push",
@@ -13,8 +16,10 @@
     "backup": "node scripts/backup.mjs"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1189.0",
+    "@opennextjs/cloudflare": "^1.21.2",
+    "@prisma/adapter-d1": "^6.19.3",
     "@prisma/client": "^6.19.3",
+    "aws4fetch": "^1.0.20",
     "bcryptjs": "^3.0.3",
     "framer-motion": "^14.10.1",
     "jose": "^6.2.15",
@@ -23,7 +28,6 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
-    "sharp": "^0.35.5",
     "zod": "^3.25.76"
   },
   "devDependencies": {

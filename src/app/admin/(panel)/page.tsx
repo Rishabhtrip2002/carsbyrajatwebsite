@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { carTitle, formatPrice, timeAgo } from "@/lib/format";
 import { imageUrl } from "@/lib/cars";
@@ -11,6 +11,7 @@ import { LEAD_STATUSES } from "@/lib/constants";
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
   const user = await requireUser();
   const { denied } = await searchParams;
+  const prisma = await db();
   const now = new Date();
   const d30 = new Date(now.getTime() - 30 * 86400000);
   const d60 = new Date(now.getTime() - 60 * 86400000);

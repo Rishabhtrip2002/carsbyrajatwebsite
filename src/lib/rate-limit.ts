@@ -1,5 +1,3 @@
-// In-memory fixed-window limiter. Perfect for a single Node server (PM2 fork mode).
-// For multi-instance deployments swap the Map for Redis/Upstash.
 type Bucket = { count: number; reset: number };
 const g = globalThis as unknown as { rlStore?: Map<string, Bucket> };
 const store = (g.rlStore ??= new Map<string, Bucket>());

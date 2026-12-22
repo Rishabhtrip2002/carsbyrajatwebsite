@@ -1,4 +1,4 @@
-import { prisma } from "./db";
+import { db } from "./db";
 
 /** Weekly "give older stock a turn" rotation, set from Admin → Placement. */
 export type Rotation = { enabled: boolean; days: number; slots: number };
@@ -7,6 +7,7 @@ export const ROTATION_KEYS = { enabled: "rotation.enabled", days: "rotation.days
 
 export async function readRotation(): Promise<Rotation> {
   try {
+    const prisma = await db();
     const rows = await prisma.setting.findMany({ where: { key: { in: Object.values(ROTATION_KEYS) } } });
     const get = (k: string) => rows.find((r) => r.key === k)?.value;
     const days = Number(get(ROTATION_KEYS.days));

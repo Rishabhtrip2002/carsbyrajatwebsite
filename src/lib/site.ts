@@ -1,5 +1,5 @@
 import { unstable_cache } from "next/cache";
-import { prisma } from "./db";
+import { db } from "./db";
 
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
 export const SITE_NAME = "Cars By Rajat";
@@ -32,6 +32,7 @@ export const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof SiteSettings
 export const getSettings = unstable_cache(
   async (): Promise<SiteSettings> => {
     try {
+      const prisma = await db();
       const rows = await prisma.setting.findMany();
       const s = { ...DEFAULT_SETTINGS };
       for (const r of rows) if (r.key in s) (s as Record<string, string>)[r.key] = r.value;

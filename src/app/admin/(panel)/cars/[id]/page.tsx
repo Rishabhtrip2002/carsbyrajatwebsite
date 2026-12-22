@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { carTitle, timeAgo } from "@/lib/format";
 import { PageHeader, Pill } from "@/components/admin/ui";
@@ -12,6 +12,7 @@ export default async function EditCarPage({ params, searchParams }: { params: Pr
   await requireUser();
   const { id } = await params;
   const { created } = await searchParams;
+  const prisma = await db();
   const car = await prisma.car.findUnique({
     where: { id },
     include: { images: { orderBy: { position: "asc" }, select: { id: true, file: true } }, _count: { select: { enquiries: true } } },

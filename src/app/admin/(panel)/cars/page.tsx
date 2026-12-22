@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { carTitle, formatKm, formatPrice, timeAgo } from "@/lib/format";
 import { imageUrl } from "@/lib/cars";
@@ -23,6 +23,7 @@ export default async function AdminCars({ searchParams }: { searchParams: Promis
   if (status) where.status = status;
   if (q) where.OR = [{ brand: { contains: q } }, { model: { contains: q } }, { variant: { contains: q } }, { regState: { contains: q } }];
 
+  const prisma = await db();
   const [cars, total, counts] = await Promise.all([
     prisma.car.findMany({
       where,

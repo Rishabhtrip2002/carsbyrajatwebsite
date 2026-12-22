@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { SITE_URL } from "@/lib/site";
 
 export const revalidate = 3600;
@@ -16,6 +16,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/terms`, changeFrequency: "yearly", priority: 0.2 },
   ];
   try {
+    const prisma = await db();
     const cars = await prisma.car.findMany({
       where: { status: { in: ["AVAILABLE", "BOOKED"] } },
       select: { slug: true, updatedAt: true },

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { carTitle } from "@/lib/format";
 import { PageHeader, Panel, EmptyState } from "@/components/admin/ui";
@@ -27,6 +27,7 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
   if (tab !== "ALL") where.status = tab;
   if (q) where.OR = [{ customerName: { contains: q } }, { brand: { contains: q } }, { model: { contains: q } }, { phone: { contains: q.replace(/\D/g, "") || q } }];
 
+  const prisma = await db();
   const [items, counts, stock] = await Promise.all([
     prisma.requirement.findMany({
       where,

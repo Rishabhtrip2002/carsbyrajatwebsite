@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { getSessionUser, audit } from "@/lib/auth";
 import { LEAD_STATUSES, LEAD_TYPES } from "@/lib/constants";
 
@@ -26,6 +26,7 @@ export async function GET(req: Request) {
   if (car && /^[a-z0-9]{10,40}$/i.test(car)) where.carId = car;
   if (q) where.OR = [{ name: { contains: q } }, { phone: { contains: q } }, { carLabel: { contains: q } }];
 
+  const prisma = await db();
   const rows = await prisma.enquiry.findMany({ where, orderBy: { createdAt: "desc" }, take: 20000 });
   const header = ["Date", "Type", "Status", "Name", "Phone", "Email", "City", "Car", "Sell brand", "Sell model", "Sell year", "Sell km", "Message", "Notes"];
   const lines = rows.map((r) =>

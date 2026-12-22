@@ -1,0 +1,25 @@
+# Keep the build context small and secrets out of the image.
+.git
+.gitignore
+.next
+node_modules
+.env
+.env.*
+!.env.example
+data
+storage
+backups
+reports
+research_notes
+out
+public/demo-media
+*.db
+*.db-journal
+*.tsbuildinfo
+npm-debug.log*
+.claude
+.vscode
+.idea
+Dockerfile
+docker-compose*.yml
+*.md

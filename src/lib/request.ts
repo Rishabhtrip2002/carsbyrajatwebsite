@@ -1,6 +1,6 @@
 import "server-only";
 import { headers } from "next/headers";
-import { createHash } from "node:crypto";
+import { sha256hex } from "./crypto";
 import { SITE_URL } from "./site";
 
 export async function clientIp() {
@@ -8,14 +8,10 @@ export async function clientIp() {
   return (h.get("x-forwarded-for")?.split(",")[0] || h.get("x-real-ip") || "unknown").trim();
 }
 
-export function hashIp(ip: string) {
-  return createHash("sha256")
-    .update(ip + (process.env.AUTH_SECRET || ""))
-    .digest("hex")
-    .slice(0, 32);
+export async function hashIp(ip: string) {
+  return (await sha256hex(ip + (process.env.AUTH_SECRET || ""))).slice(0, 32);
 }
 
-/** CSRF defence for route handlers: mutating requests must carry a same-origin Origin header. */
 export function sameOrigin(req: Request) {
   const origin = req.headers.get("origin");
   if (!origin) return false;

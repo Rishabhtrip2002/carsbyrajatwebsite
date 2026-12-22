@@ -1,201 +1,98 @@
 import "server-only";
-import sharp from "sharp";
-import path from "node:path";
-import fs from "node:fs/promises";
-import { createHash, randomBytes } from "node:crypto";
+import { IMAGE_VERSION_PREFIX, IMAGE_WIDTHS, imageWidths, type ImageWidth } from "./format";
+import { randomHex, sha256hex } from "./crypto";
 
-export const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || "./storage/uploads");
-export const MAX_UPLOAD_BYTES = 12 * 1024 * 1024; // 12 MB per photo (before compression)
-const ALLOWED = new Set(["jpeg", "png", "webp", "avif", "heif"]);
-export const SIZES = [480, 1200] as const;
-
-type CloudinaryConfig = { cloudName: string; apiKey: string; apiSecret: string };
-
-function getCloudinaryConfig(): CloudinaryConfig | null {
-  let cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
-  let apiKey = process.env.CLOUDINARY_API_KEY?.trim();
-  let apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
-
-  // Cloudinary integrations commonly expose one CLOUDINARY_URL secret.
-  // Accept it alongside the three explicit variables used by this project.
-  const cloudinaryUrl = process.env.CLOUDINARY_URL?.trim();
-  if ((!cloudName || !apiKey || !apiSecret) && cloudinaryUrl) {
-    try {
-      const parsed = new URL(cloudinaryUrl);
-      if (parsed.protocol === "cloudinary:") {
-        cloudName = decodeURIComponent(parsed.hostname);
-        apiKey = decodeURIComponent(parsed.username);
-        apiSecret = decodeURIComponent(parsed.password);
-      }
-    } catch {}
-  }
-  if (!cloudName || !apiKey || !apiSecret) return null;
-  return { cloudName, apiKey, apiSecret };
-}
-
-export function cloudinaryConfigured() {
-  return getCloudinaryConfig() !== null;
-}
-
-export function cloudinaryUrl(fileName: string) {
-  const cfg = getCloudinaryConfig();
-  if (!cfg) return null;
-  return `https://res.cloudinary.com/${encodeURIComponent(cfg.cloudName)}/image/upload/${fileName}`;
-}
-
-function signCloudinary(params: Record<string, string>, apiSecret: string) {
-  const payload = Object.keys(params)
-    .sort()
-    .map((k) => `${k}=${params[k]}`)
-    .join("&");
-  return createHash("sha1").update(payload + apiSecret).digest("hex");
-}
-
-async function cloudinaryPost(
-  cfg: CloudinaryConfig,
-  action: "upload" | "destroy",
-  signedParams: Record<string, string>,
-  file?: { data: Buffer; filename: string }
-) {
-  const timestamp = String(Math.floor(Date.now() / 1000));
-  const paramsToSign = { ...signedParams, timestamp };
-  const signature = signCloudinary(paramsToSign, cfg.apiSecret);
-
-  const body = new FormData();
-  for (const [k, v] of Object.entries(paramsToSign)) body.append(k, v);
-  body.append("api_key", cfg.apiKey);
-  body.append("signature", signature);
-  if (file) {
-    body.append("file", new Blob([new Uint8Array(file.data)], { type: "image/webp" }), file.filename);
-  }
-
-  const res = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/image/${action}`, {
-    method: "POST",
-    body,
-  });
-  if (!res.ok) {
-    const errBody = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-    const detail = errBody?.error?.message || res.statusText || "request failed";
-    throw new Error(`Cloudinary ${action} failed (${res.status}): ${detail}`);
-  }
-  return res.json().catch(() => null);
-}
+export const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+export const SIZES = IMAGE_WIDTHS;
 
 function b2Configured() {
   return !!(process.env.B2_ENDPOINT && process.env.B2_KEY_ID && process.env.B2_APP_KEY && process.env.B2_BUCKET);
 }
 
-async function getS3() {
-  const { S3Client } = await import("@aws-sdk/client-s3");
-  return new S3Client({
-    endpoint: `https://${process.env.B2_ENDPOINT}`,
+async function s3sign(method: string, url: string, body: ArrayBuffer | null) {
+  const { AwsClient } = await import("aws4fetch");
+  const client = new AwsClient({
+    accessKeyId: process.env.B2_KEY_ID!,
+    secretAccessKey: process.env.B2_APP_KEY!,
+    service: "s3",
     region: process.env.B2_REGION ?? "us-west-004",
-    credentials: {
-      accessKeyId: process.env.B2_KEY_ID!,
-      secretAccessKey: process.env.B2_APP_KEY!,
-    },
   });
+  const req = await client.sign(url, {
+    method,
+    body,
+    headers: body
+      ? { "Content-Type": "image/webp", "Cache-Control": "public, max-age=31536000, immutable" }
+      : {},
+  });
+  return req;
 }
 
-async function renderWebpVariant(buf: Buffer, size: (typeof SIZES)[number]) {
-  return sharp(buf, { limitInputPixels: 80_000_000 })
-    .rotate()
-    .resize({ width: size, height: size === 480 ? 640 : 1600, fit: "inside", withoutEnlargement: true })
-    .webp({ quality: size === 480 ? 76 : 82, effort: 5, smartSubsample: true })
-    .toBuffer({ resolveWithObject: true });
+async function uploadToB2(key: string, data: ArrayBuffer) {
+  const url = `https://${process.env.B2_ENDPOINT}/${process.env.B2_BUCKET}/${key}`;
+  const req = await s3sign("PUT", url, data);
+  const res = await fetch(req);
+  if (!res.ok) throw new Error(`B2 upload failed (${res.status}): ${await res.text().catch(() => "")}`);
 }
 
-async function uploadVariants(
-  base: string,
-  buf: Buffer,
-  writeVariant: (size: (typeof SIZES)[number], data: Buffer) => Promise<void>
-) {
-  let width = 0;
-  let height = 0;
-  try {
-    for (const size of SIZES) {
-      const { data, info } = await renderWebpVariant(buf, size);
-      if (size === 1200) {
-        width = info.width;
-        height = info.height;
-      }
-      await writeVariant(size, data);
-    }
-  } catch (err) {
-    await deleteImageFiles(base);
-    throw err;
+async function deleteFromB2(key: string) {
+  const url = `https://${process.env.B2_ENDPOINT}/${process.env.B2_BUCKET}/${key}`;
+  const req = await s3sign("DELETE", url, null);
+  await fetch(req).catch(() => {});
+}
+
+export function b2PublicUrl(fileName: string) {
+  const pub = process.env.B2_PUBLIC_URL?.replace(/\/$/, "");
+  return pub ? `${pub}/${fileName}` : null;
+}
+
+/** Process upload: receives a map of pre-processed WebP variants from the client.
+ *  Validates, generates a base name, uploads all variants to B2. */
+export async function processUpload(variants: Map<ImageWidth, ArrayBuffer>): Promise<{ file: string; width: number; height: number }> {
+  if (!b2Configured()) throw new Error("B2 storage is not configured. Set B2_ENDPOINT, B2_KEY_ID, B2_APP_KEY and B2_BUCKET.");
+
+  const base = `${IMAGE_VERSION_PREFIX}${Date.now().toString(36)}-${await randomHex(6)}`;
+
+  for (const size of SIZES) {
+    const data = variants.get(size);
+    if (!data) throw new Error(`Missing variant ${size}`);
+    await uploadToB2(`${base}-${size}.webp`, data);
   }
+
+  // Extract dimensions from the 1200 variant header (WebP RIFF)
+  const main = variants.get(1200)!;
+  const { width, height } = readWebpDimensions(main);
+
   return { file: base, width, height };
 }
 
-/** Validates by decoding (not by extension/MIME), strips EXIF, auto-rotates, writes WebP variants. */
-export async function processUpload(file: File) {
-  if (file.size > MAX_UPLOAD_BYTES) throw new Error(`${file.name}: file larger than 12 MB`);
-  const buf = Buffer.from(await file.arrayBuffer());
-  let meta: Awaited<ReturnType<ReturnType<typeof sharp>["metadata"]>>;
-  try {
-    meta = await sharp(buf).metadata();
-  } catch {
-    throw new Error(`${file.name}: not a valid image`);
+function readWebpDimensions(buf: ArrayBuffer): { width: number; height: number } {
+  const view = new DataView(buf);
+  // WebP files start with RIFF....WEBP, then VP8 or VP8L or VP8X chunk
+  if (buf.byteLength < 30) return { width: 0, height: 0 };
+  const fourcc = String.fromCharCode(view.getUint8(12), view.getUint8(13), view.getUint8(14), view.getUint8(15));
+  if (fourcc === "VP8 ") {
+    // Lossy: frame header at offset 23 (after 10-byte chunk header + 3-byte frame tag)
+    const w = view.getUint16(26, true) & 0x3fff;
+    const h = view.getUint16(28, true) & 0x3fff;
+    return { width: w, height: h };
   }
-  if (!meta.format || !ALLOWED.has(meta.format)) throw new Error(`${file.name}: unsupported format`);
-
-  const base = `${Date.now().toString(36)}-${randomBytes(6).toString("hex")}`;
-
-  const cloudCfg = getCloudinaryConfig();
-  if (cloudCfg) {
-    return uploadVariants(base, buf, (size, data) =>
-      cloudinaryPost(
-        cloudCfg,
-        "upload",
-        { overwrite: "true", public_id: `${base}-${size}` },
-        { data, filename: `${base}-${size}.webp` }
-      )
-    );
+  if (fourcc === "VP8L") {
+    // Lossless: 1-byte signature + 4 bytes contain width-1 (14 bits) and height-1 (14 bits)
+    const bits = view.getUint32(21, true);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
   }
-
-  if (b2Configured()) {
-    const { PutObjectCommand } = await import("@aws-sdk/client-s3");
-    const s3 = await getS3();
-    return uploadVariants(base, buf, async (size, data) => {
-      await s3.send(new PutObjectCommand({
-        Bucket: process.env.B2_BUCKET!,
-        Key: `${base}-${size}.webp`,
-        Body: data,
-        ContentType: "image/webp",
-        CacheControl: "public, max-age=31536000, immutable",
-      }));
-    });
+  if (fourcc === "VP8X") {
+    // Extended: canvas size at offset 24 (3 bytes each, little-endian, +1)
+    const w = (view.getUint8(24) | (view.getUint8(25) << 8) | (view.getUint8(26) << 16)) + 1;
+    const h = (view.getUint8(27) | (view.getUint8(28) << 8) | (view.getUint8(29) << 16)) + 1;
+    return { width: w, height: h };
   }
-
-  if (process.env.VERCEL) {
-    throw new Error("Image storage is not configured on Vercel. Add CLOUDINARY_URL or CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in the project environment variables, then redeploy.");
-  }
-
-  await fs.mkdir(UPLOAD_DIR, { recursive: true });
-  return uploadVariants(base, buf, (size, data) =>
-    fs.writeFile(path.join(UPLOAD_DIR, `${base}-${size}.webp`), data)
-  );
+  return { width: 0, height: 0 };
 }
 
 export async function deleteImageFiles(base: string) {
   if (!/^[a-z0-9-]+$/.test(base)) return;
-  const cloudCfg = getCloudinaryConfig();
-  if (cloudCfg) {
-    await Promise.all(
-      SIZES.map((s) =>
-        cloudinaryPost(cloudCfg, "destroy", { invalidate: "true", public_id: `${base}-${s}` }).catch(() => {})
-      )
-    );
-  } else if (b2Configured()) {
-    const { DeleteObjectCommand } = await import("@aws-sdk/client-s3");
-    const s3 = await getS3();
-    await Promise.all(
-      SIZES.map((s) =>
-        s3.send(new DeleteObjectCommand({ Bucket: process.env.B2_BUCKET!, Key: `${base}-${s}.webp` })).catch(() => {})
-      )
-    );
-  } else {
-    await Promise.all(SIZES.map((s) => fs.rm(path.join(UPLOAD_DIR, `${base}-${s}.webp`), { force: true })));
-  }
+  if (!b2Configured()) return;
+  const sizes = imageWidths(base);
+  await Promise.all(sizes.map((s) => deleteFromB2(`${base}-${s}.webp`)));
 }

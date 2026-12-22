@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { LEAD_STATUSES, LEAD_TYPES } from "@/lib/constants";
 import { PageHeader, Panel, EmptyState } from "@/components/admin/ui";
@@ -25,6 +25,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   if (car) where.carId = car;
   if (q) where.OR = [{ name: { contains: q } }, { phone: { contains: q.replace(/\D/g, "") || q } }, { carLabel: { contains: q } }, { sellModel: { contains: q } }];
 
+  const prisma = await db();
   const [leads, total, counts, carInfo] = await Promise.all([
     prisma.enquiry.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * PER, take: PER, include: { car: { select: { slug: true } } } }),
     prisma.enquiry.count({ where }),

@@ -1,0 +1,22 @@
+#:schema node_modules/wrangler/config-schema.json
+
+name = "carsbyrajat"
+main = ".open-next/worker.js"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
+
+# KV namespace for Next.js cache (ISR, static assets)
+[[kv_namespaces]]
+binding = "NEXT_CACHE_WORKERS_KV"
+id = "00000000000000000000000000000000"  # REPLACE after: wrangler kv namespace create NEXT_CACHE_WORKERS_KV
+
+# D1 Database
+[[d1_databases]]
+binding = "DB"
+database_name = "carsbyrajat-db"
+database_id = "00000000-0000-0000-0000-000000000000"  # REPLACE after: wrangler d1 create carsbyrajat-db
+
+# Static assets
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"

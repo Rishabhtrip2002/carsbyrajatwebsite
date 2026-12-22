@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { timeAgo } from "@/lib/format";
 import { clearErrors } from "../../actions";
@@ -8,6 +8,7 @@ export const metadata = { title: "Errors & activity" };
 
 export default async function ActivityPage() {
   await requireUser("ADMIN");
+  const prisma = await db();
   const [errors, logs, errorCount] = await Promise.all([
     prisma.errorLog.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),
     prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 80 }),

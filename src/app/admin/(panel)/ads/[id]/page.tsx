@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { imageUrl } from "@/lib/format";
 import { PageHeader } from "@/components/admin/ui";
@@ -12,6 +12,7 @@ export const metadata = { title: "Edit ad" };
 export default async function EditAdPage({ params }: { params: Promise<{ id: string }> }) {
   await requireUser();
   const { id } = await params;
+  const prisma = await db();
   const ad = await prisma.ad.findUnique({ where: { id } });
   if (!ad) notFound();
   return (

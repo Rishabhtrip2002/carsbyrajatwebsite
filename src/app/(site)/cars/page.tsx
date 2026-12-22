@@ -28,6 +28,10 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
   };
 }
 
+/** Budget sliders show two cards per screen on phones; photo `sizes` must match those widths. */
+const TWO_UP_ITEM = "w-[44vw] max-w-[300px] sm:w-[290px]";
+const TWO_UP_SIZES = "(min-width: 640px) 290px, (min-resolution: 2.5dppx) 30vw, 44vw";
+
 /** Budget bracket labels for the slider view header + switch chips. */
 const BUDGET_LABELS = new Map<string, string>(
   [...BUDGETS, ...HOME_BUDGETS].map((b) => [b.value, b.label])
@@ -223,7 +227,8 @@ async function BudgetView({ budget }: { budget: string }) {
             viewAllText="See all in grid"
             whatsapp={s.whatsapp}
             priorityFirst
-            itemClassName="w-[44vw] max-w-[300px] sm:w-[290px]"
+            itemClassName={TWO_UP_ITEM}
+            imageSizes={TWO_UP_SIZES}
           />
         ) : (
           <div className="rounded-2xl border border-dashed border-ink-200 p-10 text-center">
@@ -248,7 +253,8 @@ async function BudgetView({ budget }: { budget: string }) {
             viewAllHref="/cars"
             viewAllText="View all cars"
             whatsapp={s.whatsapp}
-            itemClassName="w-[44vw] max-w-[300px] sm:w-[290px]"
+            itemClassName={TWO_UP_ITEM}
+            imageSizes={TWO_UP_SIZES}
           />
         )}
 

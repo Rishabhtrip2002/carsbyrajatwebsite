@@ -16,6 +16,8 @@ interface CarSectionSliderProps {
   whatsapp?: string;
   priorityFirst?: boolean;
   itemClassName?: string;
+  /** `sizes` for the card photos; keep it in line with itemClassName's widths. */
+  imageSizes?: string;
 }
 
 export function CarSectionSlider({
@@ -28,6 +30,8 @@ export function CarSectionSlider({
   whatsapp,
   priorityFirst = false,
   itemClassName = "w-[84vw] max-w-[330px] sm:w-[310px]",
+  // min-resolution: cap 3× phones at ~2× pixels (see CARD_IMAGE_SIZES)
+  imageSizes = "(min-width: 640px) 310px, (min-resolution: 2.5dppx) 56vw, 84vw",
 }: CarSectionSliderProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -175,6 +179,7 @@ export function CarSectionSlider({
               car={car}
               priority={priorityFirst && idx < 2}
               whatsapp={whatsapp}
+              imageSizes={imageSizes}
             />
           </div>
         ))}

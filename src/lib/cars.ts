@@ -1,12 +1,11 @@
 import { unstable_cache } from "next/cache";
 import type { Prisma } from "@prisma/client";
-import { prisma, tuneDb } from "./db";
+import { db } from "./db";
 import { HOME_BUDGETS, PAGE_SIZE } from "./constants";
 import { carTitle } from "./format";
 import { readRotation, recommendedOrder, withRotation } from "./placement";
 
 export const PUBLIC_STATUSES = ["AVAILABLE", "BOOKED"];
-/** Cars a buyer can still get: what every "N Cars" count means. */
 const LIVE = { status: { in: PUBLIC_STATUSES } };
 
 const withImages = { images: { orderBy: { position: "asc" as const } } };
@@ -21,7 +20,7 @@ export type CarFilters = {
   fuel?: string;
   transmission?: string;
   body?: string;
-  budget?: string; // "min-max", max 0 = no upper bound
+  budget?: string;
   sort?: string;
   page?: number;
 };
@@ -77,7 +76,6 @@ function buildOrder(sort?: string): Prisma.CarOrderByWithRelationInput[] {
     case "year-desc":
       return [{ year: "desc" }];
     default:
-      // Available first, then newest
       return [{ status: "asc" }, { createdAt: "desc" }];
   }
 }
@@ -86,13 +84,12 @@ const cardImages = { images: { orderBy: { position: "asc" as const }, take: 6 } 
 
 export const searchCars = unstable_cache(
   async (f: CarFilters) => {
-    await tuneDb();
+    const prisma = await db();
     const where = buildWhere(f);
     const page = f.page || 1;
     const total = await prisma.car.count({ where });
     let cars;
     if (!f.sort) {
-      // Recommended order (pins + weekly rotation) is computed over every match, then paged.
       const [rows, rot] = await Promise.all([
         prisma.car.findMany({ where, select: { id: true, status: true, createdAt: true, pinRank: true } }),
         readRotation(),
@@ -117,10 +114,9 @@ export const searchCars = unstable_cache(
   { tags: ["cars"], revalidate: 600 }
 );
 
-/** Every live car in one budget bracket ("min-max", max 0 = no upper bound), newest first — for the budget slider view. */
 export const getCarsInBudget = unstable_cache(
   async (budget: string) => {
-    await tuneDb();
+    const prisma = await db();
     if (!/^\d+-\d+$/.test(budget)) return [];
     const [min, max] = budget.split("-").map(Number);
     return prisma.car.findMany({
@@ -134,10 +130,9 @@ export const getCarsInBudget = unstable_cache(
   { tags: ["cars"], revalidate: 600 }
 );
 
-/** A pool of live cars to draw a random selection from (shuffle at render time). */
 export const getRandomCarPool = unstable_cache(
   async () => {
-    await tuneDb();
+    const prisma = await db();
     return prisma.car.findMany({
       where: LIVE,
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
@@ -149,7 +144,6 @@ export const getRandomCarPool = unstable_cache(
   { tags: ["cars"], revalidate: 600 }
 );
 
-/** Featured slider order set on Admin → Placement; unranked featured cars follow, newest first. */
 const featuredOrder: Prisma.CarOrderByWithRelationInput[] = [
   { featuredRank: { sort: "asc", nulls: "last" } },
   { createdAt: "desc" },
@@ -157,7 +151,7 @@ const featuredOrder: Prisma.CarOrderByWithRelationInput[] = [
 
 export const getFeaturedCars = unstable_cache(
   async (limit = 10) => {
-    await tuneDb();
+    const prisma = await db();
     return prisma.car.findMany({
       where: { ...LIVE, featured: true },
       orderBy: featuredOrder,
@@ -173,7 +167,7 @@ const SLIDER_SIZE = 8;
 
 export const getHomepageSections = unstable_cache(
   async () => {
-    await tuneDb();
+    const prisma = await db();
     const pool = (where: Prisma.CarWhereInput, orderBy: Prisma.CarOrderByWithRelationInput[]) =>
       prisma.car.findMany({ where: { ...LIVE, ...where }, orderBy, take: 200, include: cardImages });
     const [rot, featured, others, suvs, budget, sedans] = await Promise.all([
@@ -184,7 +178,6 @@ export const getHomepageSections = unstable_cache(
       pool({ price: { lte: 1000000 } }, [{ price: "asc" }]),
       pool({ bodyType: { in: ["Sedan", "Luxury"] } }, [{ createdAt: "desc" }]),
     ]);
-    // Featured keeps the admin's order exactly; short lists are topped up with rotated stock.
     const featuredList =
       featured.length >= SLIDER_SIZE ? featured : [...featured, ...withRotation(others, rot).slice(0, SLIDER_SIZE - featured.length)];
     const top = <T extends { id: string; status: string; createdAt: Date }>(cars: T[]) => withRotation(cars, rot).slice(0, SLIDER_SIZE);
@@ -208,10 +201,9 @@ export type BudgetBracket = {
   image: { file: string; width: number; height: number } | null;
 };
 
-/** Live car count per homepage budget bracket, with one representative photo each. */
 export const getBudgetBrackets = unstable_cache(
   async (): Promise<BudgetBracket[]> => {
-    await tuneDb();
+    const prisma = await db();
     return Promise.all(
       HOME_BUDGETS.map(async (b) => {
         const [min, max] = b.value.split("-").map(Number);
@@ -241,10 +233,9 @@ export type ModelFolder = {
   image: { file: string; width: number; height: number } | null;
 };
 
-/** In-stock cars grouped into one folder per brand + model. */
 export const getModelFolders = unstable_cache(
   async (): Promise<ModelFolder[]> => {
-    await tuneDb();
+    const prisma = await db();
     const cars = await prisma.car.findMany({
       where: LIVE,
       orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
@@ -276,9 +267,9 @@ export const getModelFolders = unstable_cache(
   { tags: ["cars"], revalidate: 600 }
 );
 
-/** Brand → models listed in the catalogue, for the Make & Model picker. */
 export const getMakeModels = unstable_cache(
   async () => {
+    const prisma = await db();
     const rows = await prisma.car.groupBy({
       by: ["brand", "model"],
       where: { status: { in: PUBLIC_STATUSES } },
@@ -300,7 +291,7 @@ export const getMakeModels = unstable_cache(
 
 export const getCarBySlug = unstable_cache(
   async (slug: string) => {
-    await tuneDb();
+    const prisma = await db();
     return prisma.car.findFirst({ where: { slug, status: { in: PUBLIC_STATUSES } }, include: withImages });
   },
   ["car-by-slug"],
@@ -309,6 +300,7 @@ export const getCarBySlug = unstable_cache(
 
 export const getSimilarCars = unstable_cache(
   async (carId: string, brand: string, price: number) => {
+    const prisma = await db();
     const LIMIT = 8;
     const include = { images: { orderBy: { position: "asc" as const }, take: 6 } };
     const close = await prisma.car.findMany({
@@ -320,7 +312,6 @@ export const getSimilarCars = unstable_cache(
       take: 20,
       include,
     });
-    // Same brand first, then nearest price.
     close.sort((a, b) => Number(b.brand === brand) - Number(a.brand === brand) || Math.abs(a.price - price) - Math.abs(b.price - price));
     const picked = close.slice(0, LIMIT);
     if (picked.length >= LIMIT) return picked;
@@ -338,6 +329,7 @@ export const getSimilarCars = unstable_cache(
 
 export const getBrands = unstable_cache(
   async () => {
+    const prisma = await db();
     const rows = await prisma.car.groupBy({
       by: ["brand"],
       where: { status: { in: PUBLIC_STATUSES } },
@@ -350,9 +342,9 @@ export const getBrands = unstable_cache(
   { tags: ["cars"], revalidate: 600 }
 );
 
-/** Lightweight list for the enquiry "which car?" picker. */
 export const getEnquiryOptions = unstable_cache(
   async () => {
+    const prisma = await db();
     const cars = await prisma.car.findMany({
       where: LIVE,
       orderBy: [{ brand: "asc" }, { model: "asc" }],
@@ -367,6 +359,7 @@ export const getEnquiryOptions = unstable_cache(
 
 export const getStats = unstable_cache(
   async () => {
+    const prisma = await db();
     const [available, live, sold] = await Promise.all([
       prisma.car.count({ where: { status: "AVAILABLE" } }),
       prisma.car.count({ where: LIVE }),
