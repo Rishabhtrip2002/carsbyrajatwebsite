@@ -4,6 +4,8 @@ name = "carsbyrajatwebsite"
 main = ".open-next/worker.js"
 compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+# Variables and secrets live in the Cloudflare dashboard; keep them across git deploys.
+keep_vars = true
 
 [[d1_databases]]
 binding = "DB"
